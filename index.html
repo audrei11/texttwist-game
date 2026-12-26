@@ -640,6 +640,61 @@
         .btn-next:hover { transform: translateY(-2px); filter: brightness(1.06); }
         .btn-next:active { transform: translateY(3px); border-bottom-width: 1px; }
 
+        /* ── GAME SELECT ── */
+        .game-pick {
+            width: 150px;
+            background: rgba(255,255,255,0.04);
+            border: 1px solid rgba(212,175,55,0.22);
+            border-radius: 16px;
+            padding: 22px 10px;
+            cursor: pointer;
+            transition: transform 0.15s, border-color 0.15s, background 0.15s;
+        }
+        .game-pick:hover {
+            transform: translateY(-4px);
+            border-color: rgba(212,175,55,0.6);
+            background: rgba(212,175,55,0.08);
+        }
+        .game-pick-emoji { font-size: 2.6rem; margin-bottom: 10px; }
+        .game-pick-name {
+            font-weight: 700;
+            font-size: 0.9rem;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            color: #f4d581;
+        }
+
+        /* ── MEMORY MATCH ── */
+        .memory-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            max-width: 480px;
+            width: 100%;
+            padding: 20px;
+        }
+        .mem-card {
+            aspect-ratio: 1;
+            border-radius: 12px;
+            background: linear-gradient(160deg, rgba(26,30,50,0.95), rgba(13,16,28,0.98));
+            border: 1px solid rgba(212,175,55,0.25);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 2rem;
+            cursor: pointer;
+            user-select: none;
+            transition: transform 0.25s, background 0.2s, border-color 0.2s;
+        }
+        .mem-card.flipped, .mem-card.matched {
+            background: linear-gradient(160deg, #f4d581, #d4af37);
+            border-color: #d4af37;
+        }
+        .mem-card.matched { opacity: 0.55; cursor: default; }
+        .mem-card:not(.flipped):not(.matched) { color: transparent; }
+        @media (max-width: 600px) {
+            .memory-grid { grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 10px; }
+            .mem-card { font-size: 1.5rem; }
+        }
+
         /* ── MOBILE ── */
         @media (max-width: 600px) {
             .main { flex-direction: column; padding: 8px; gap: 10px; }
@@ -658,6 +713,8 @@
     </style>
 </head>
 <body>
+
+<div id="wordTwistWrap" style="display:none;">
 
 <!-- TOP BAR -->
 <div class="topbar">
@@ -719,6 +776,74 @@
     </div>
 </div>
 
+</div><!-- /wordTwistWrap -->
+
+<!-- MEMORY MATCH GAME -->
+<div id="memoryWrap" style="display:none;">
+    <div class="topbar">
+        <button class="mute-btn" onclick="backToMenu()" title="Back to menu">←</button>
+        <div class="title-block">
+            <div class="title">MEMORY <span>MATCH</span></div>
+            <div class="level-txt">Find all the pairs</div>
+        </div>
+        <div class="stat-box" style="display:flex;align-items:center;gap:14px;">
+            <div>
+                <div class="stat-label">Moves</div>
+                <div class="stat-num" id="memMovesEl">0</div>
+            </div>
+            <div>
+                <div class="stat-label">Time</div>
+                <div class="stat-num" id="memTimeEl">0</div>
+            </div>
+        </div>
+    </div>
+    <div class="main" style="justify-content:center;">
+        <div class="memory-grid" id="memoryGrid"></div>
+    </div>
+</div>
+
+<!-- BRICK BREAKER GAME -->
+<div id="brickWrap" style="display:none;">
+    <div class="topbar">
+        <button class="mute-btn" onclick="backToMenu()" title="Back to menu">←</button>
+        <div class="title-block">
+            <div class="title">BRICK <span>BREAKER</span></div>
+            <div class="level-txt">Clear all the bricks</div>
+        </div>
+        <div class="stat-box" style="display:flex;align-items:center;gap:14px;">
+            <div>
+                <div class="stat-label">Score</div>
+                <div class="stat-num" id="brickScoreEl">0</div>
+            </div>
+            <div>
+                <div class="stat-label">Lives</div>
+                <div class="stat-num" id="brickLivesEl">3</div>
+            </div>
+        </div>
+    </div>
+    <div class="main" style="justify-content:center;">
+        <canvas id="brickCanvas" width="480" height="420" style="background:rgba(255,255,255,0.03);border:1px solid rgba(212,175,55,0.25);border-radius:12px;max-width:100%;touch-action:none;"></canvas>
+    </div>
+</div>
+
+<div class="overlay" id="brickEndOverlay">
+    <div class="overlay-card">
+        <div class="ov-title" id="brickEndTitle">GAME OVER</div>
+        <div class="ov-score">Score: <strong id="brickFinalScoreEl">0</strong></div>
+        <button class="btn-next" onclick="startBrickGame()">PLAY AGAIN</button>
+        <button class="btn-next" style="margin-top:10px;background:transparent;border:1px solid rgba(212,175,55,0.4);color:#f4d581;box-shadow:none;" onclick="backToMenu()">BACK TO MENU</button>
+    </div>
+</div>
+
+<div class="overlay" id="memoryWinOverlay">
+    <div class="overlay-card">
+        <div class="ov-title">YOU WIN!</div>
+        <div class="ov-score">Moves: <strong id="memFinalMovesEl">0</strong> · Time: <strong id="memFinalTimeEl">0</strong>s</div>
+        <button class="btn-next" onclick="startMemoryGame()">PLAY AGAIN</button>
+        <button class="btn-next" style="margin-top:10px;background:transparent;border:1px solid rgba(212,175,55,0.4);color:#f4d581;box-shadow:none;" onclick="backToMenu()">BACK TO MENU</button>
+    </div>
+</div>
+
 <!-- GAME OVER -->
 <div class="overlay" id="overlay">
     <div class="overlay-card">
@@ -729,8 +854,34 @@
     </div>
 </div>
 
+<!-- GAME SELECT -->
+<div class="overlay show" id="gameSelectOverlay">
+    <div class="overlay-card" style="max-width:460px;">
+        <div class="ov-title">AUDREI GAME HUB</div>
+        <div class="name-sub" style="margin-bottom:22px;">Choose a game to play</div>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;justify-content:center;">
+            <div class="game-pick" onclick="selectGame('wordtwist')">
+                <div class="game-pick-emoji">🔤</div>
+                <div class="game-pick-name">Word Twist</div>
+            </div>
+            <div class="game-pick" onclick="selectGame('memory')">
+                <div class="game-pick-emoji">🧠</div>
+                <div class="game-pick-name">Memory Match</div>
+            </div>
+            <div class="game-pick" onclick="selectGame('brick')">
+                <div class="game-pick-emoji">🧱</div>
+                <div class="game-pick-name">Brick Breaker</div>
+            </div>
+            <div class="game-pick" onclick="window.location.href='/brickgame.html'">
+                <div class="game-pick-emoji">🕹️</div>
+                <div class="game-pick-name">Brick Game 9999</div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- NAME ENTRY -->
-<div class="overlay show" id="nameOverlay">
+<div class="overlay" id="nameOverlay">
     <div class="overlay-card">
         <div class="ov-title">AUDREI WORD TWIST</div>
         <div class="name-sub">Enter your name to join the leaderboard</div>
@@ -1064,6 +1215,233 @@ let currentLetters=[], tileOrder=[], currentWord=[], usedIndices=[];
 let foundWords=new Set(), validWords=[], wordSlotMap={};
 let score=0, timeLeft=60, timerID=null, level=1, msgTimeout=null;
 let playerName = localStorage.getItem('tt_playerName') || '';
+
+// ─── Game Select ──────────────────────────────────────────────────────────────
+function selectGame(game) {
+    document.getElementById('gameSelectOverlay').classList.remove('show');
+    if (game === 'wordtwist') {
+        document.getElementById('wordTwistWrap').style.display = '';
+        document.getElementById('nameOverlay').classList.add('show');
+    } else if (game === 'memory') {
+        document.getElementById('memoryWrap').style.display = '';
+        startMemoryGame();
+    } else if (game === 'brick') {
+        document.getElementById('brickWrap').style.display = '';
+        startBrickGame();
+    }
+}
+
+function backToMenu() {
+    if (timerID) clearInterval(timerID);
+    if (memTimerID) clearInterval(memTimerID);
+    if (brickAnimID) cancelAnimationFrame(brickAnimID);
+    brickRunning = false;
+    document.getElementById('wordTwistWrap').style.display = 'none';
+    document.getElementById('memoryWrap').style.display = 'none';
+    document.getElementById('brickWrap').style.display = 'none';
+    document.getElementById('memoryWinOverlay').classList.remove('show');
+    document.getElementById('brickEndOverlay').classList.remove('show');
+    document.getElementById('gameSelectOverlay').classList.add('show');
+}
+
+// ─── Brick Breaker ─────────────────────────────────────────────────────────────
+let brickCanvas, brickCtx, brickAnimID = null, brickRunning = false;
+let brickPaddle, brickBall, bricks = [];
+const BRICK_ROWS = 5, BRICK_COLS = 8, BRICK_W = 50, BRICK_H = 16, BRICK_PAD = 6, BRICK_TOP = 40, BRICK_LEFT = 15;
+
+function startBrickGame() {
+    document.getElementById('brickEndOverlay').classList.remove('show');
+    brickCanvas = document.getElementById('brickCanvas');
+    brickCtx = brickCanvas.getContext('2d');
+
+    brickPaddle = { w: 90, h: 12, x: (brickCanvas.width - 90) / 2, speed: 7, dx: 0 };
+    brickBall = { x: brickCanvas.width / 2, y: brickCanvas.height - 40, r: 7, dx: 3, dy: -3 };
+    window.brickScore = 0;
+    window.brickLives = 3;
+    document.getElementById('brickScoreEl').textContent = '0';
+    document.getElementById('brickLivesEl').textContent = '3';
+
+    bricks = [];
+    for (let r = 0; r < BRICK_ROWS; r++) {
+        for (let c = 0; c < BRICK_COLS; c++) {
+            bricks.push({
+                x: BRICK_LEFT + c * (BRICK_W + BRICK_PAD),
+                y: BRICK_TOP + r * (BRICK_H + BRICK_PAD),
+                alive: true,
+                color: ['#f4d581', '#d4af37', '#8b7cf6', '#6ee7b7', '#fca5a5'][r % 5]
+            });
+        }
+    }
+
+    brickRunning = true;
+    if (brickAnimID) cancelAnimationFrame(brickAnimID);
+    brickLoop();
+}
+
+document.addEventListener('keydown', e => {
+    if (!brickRunning) return;
+    if (e.key === 'ArrowLeft') brickPaddle.dx = -brickPaddle.speed;
+    if (e.key === 'ArrowRight') brickPaddle.dx = brickPaddle.speed;
+});
+document.addEventListener('keyup', e => {
+    if (!brickRunning) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') brickPaddle.dx = 0;
+});
+document.addEventListener('mousemove', e => {
+    if (!brickRunning || !brickCanvas) return;
+    const rect = brickCanvas.getBoundingClientRect();
+    const scaleX = brickCanvas.width / rect.width;
+    const x = (e.clientX - rect.left) * scaleX - brickPaddle.w / 2;
+    brickPaddle.x = Math.max(0, Math.min(brickCanvas.width - brickPaddle.w, x));
+});
+document.addEventListener('touchmove', e => {
+    if (!brickRunning || !brickCanvas) return;
+    const rect = brickCanvas.getBoundingClientRect();
+    const scaleX = brickCanvas.width / rect.width;
+    const touch = e.touches[0];
+    const x = (touch.clientX - rect.left) * scaleX - brickPaddle.w / 2;
+    brickPaddle.x = Math.max(0, Math.min(brickCanvas.width - brickPaddle.w, x));
+}, { passive: true });
+
+function brickLoop() {
+    if (!brickRunning) return;
+    const cw = brickCanvas.width, ch = brickCanvas.height;
+    brickCtx.clearRect(0, 0, cw, ch);
+
+    brickPaddle.x += brickPaddle.dx;
+    brickPaddle.x = Math.max(0, Math.min(cw - brickPaddle.w, brickPaddle.x));
+
+    brickBall.x += brickBall.dx;
+    brickBall.y += brickBall.dy;
+
+    if (brickBall.x - brickBall.r < 0 || brickBall.x + brickBall.r > cw) brickBall.dx *= -1;
+    if (brickBall.y - brickBall.r < 0) brickBall.dy *= -1;
+
+    if (brickBall.y + brickBall.r >= ch - brickPaddle.h - 10 &&
+        brickBall.y + brickBall.r <= ch - 10 &&
+        brickBall.x >= brickPaddle.x && brickBall.x <= brickPaddle.x + brickPaddle.w && brickBall.dy > 0) {
+        const hitPos = (brickBall.x - (brickPaddle.x + brickPaddle.w / 2)) / (brickPaddle.w / 2);
+        brickBall.dx = hitPos * 5;
+        brickBall.dy = -Math.abs(brickBall.dy);
+    }
+
+    if (brickBall.y - brickBall.r > ch) {
+        window.brickLives--;
+        document.getElementById('brickLivesEl').textContent = window.brickLives;
+        if (window.brickLives <= 0) {
+            endBrickGame(false);
+            return;
+        }
+        brickBall.x = cw / 2; brickBall.y = ch - 40;
+        brickBall.dx = 3; brickBall.dy = -3;
+    }
+
+    for (const b of bricks) {
+        if (!b.alive) continue;
+        if (brickBall.x + brickBall.r > b.x && brickBall.x - brickBall.r < b.x + BRICK_W &&
+            brickBall.y + brickBall.r > b.y && brickBall.y - brickBall.r < b.y + BRICK_H) {
+            b.alive = false;
+            brickBall.dy *= -1;
+            window.brickScore += 10;
+            document.getElementById('brickScoreEl').textContent = window.brickScore;
+        }
+    }
+
+    if (bricks.every(b => !b.alive)) { endBrickGame(true); return; }
+
+    brickCtx.fillStyle = '#f4d581';
+    brickCtx.fillRect(brickPaddle.x, ch - brickPaddle.h - 10, brickPaddle.w, brickPaddle.h);
+
+    brickCtx.beginPath();
+    brickCtx.arc(brickBall.x, brickBall.y, brickBall.r, 0, Math.PI * 2);
+    brickCtx.fillStyle = '#eef0ff';
+    brickCtx.fill();
+
+    for (const b of bricks) {
+        if (!b.alive) continue;
+        brickCtx.fillStyle = b.color;
+        brickCtx.fillRect(b.x, b.y, BRICK_W, BRICK_H);
+    }
+
+    brickAnimID = requestAnimationFrame(brickLoop);
+}
+
+function endBrickGame(won) {
+    brickRunning = false;
+    if (brickAnimID) cancelAnimationFrame(brickAnimID);
+    document.getElementById('brickEndTitle').textContent = won ? 'YOU WIN!' : 'GAME OVER';
+    document.getElementById('brickFinalScoreEl').textContent = window.brickScore;
+    document.getElementById('brickEndOverlay').classList.add('show');
+}
+
+// ─── Memory Match ─────────────────────────────────────────────────────────────
+const MEM_EMOJIS = ['🍎','🍇','🍉','🍋','🍓','🍒','🥝','🍍'];
+let memCards=[], memFlipped=[], memMatched=0, memMoves=0, memTime=0, memTimerID=null, memLock=false;
+
+function startMemoryGame() {
+    document.getElementById('memoryWinOverlay').classList.remove('show');
+    memMoves = 0; memTime = 0; memMatched = 0; memFlipped = []; memLock = false;
+    document.getElementById('memMovesEl').textContent = '0';
+    document.getElementById('memTimeEl').textContent = '0';
+    if (memTimerID) clearInterval(memTimerID);
+    memTimerID = setInterval(() => {
+        memTime++;
+        document.getElementById('memTimeEl').textContent = memTime;
+    }, 1000);
+
+    const pairs = [...MEM_EMOJIS, ...MEM_EMOJIS];
+    for (let i = pairs.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pairs[i], pairs[j]] = [pairs[j], pairs[i]];
+    }
+    memCards = pairs;
+
+    const grid = document.getElementById('memoryGrid');
+    grid.innerHTML = '';
+    memCards.forEach((emoji, idx) => {
+        const card = document.createElement('div');
+        card.className = 'mem-card';
+        card.textContent = emoji;
+        card.dataset.idx = idx;
+        card.onclick = () => flipMemCard(idx, card);
+        grid.appendChild(card);
+    });
+}
+
+function flipMemCard(idx, el) {
+    if (memLock || el.classList.contains('flipped') || el.classList.contains('matched')) return;
+    el.classList.add('flipped');
+    memFlipped.push({ idx, el });
+
+    if (memFlipped.length === 2) {
+        memMoves++;
+        document.getElementById('memMovesEl').textContent = memMoves;
+        memLock = true;
+        const [a, b] = memFlipped;
+        if (memCards[a.idx] === memCards[b.idx]) {
+            a.el.classList.add('matched');
+            b.el.classList.add('matched');
+            memMatched += 2;
+            memFlipped = [];
+            memLock = false;
+            if (memMatched === memCards.length) finishMemoryGame();
+        } else {
+            setTimeout(() => {
+                a.el.classList.remove('flipped');
+                b.el.classList.remove('flipped');
+                memFlipped = [];
+                memLock = false;
+            }, 700);
+        }
+    }
+}
+
+function finishMemoryGame() {
+    clearInterval(memTimerID);
+    document.getElementById('memFinalMovesEl').textContent = memMoves;
+    document.getElementById('memFinalTimeEl').textContent = memTime;
+    document.getElementById('memoryWinOverlay').classList.add('show');
+}
 
 // ─── Player Name ──────────────────────────────────────────────────────────────
 function submitName() {
