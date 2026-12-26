@@ -1147,9 +1147,9 @@ function drawFlameGlow(cx, cy, baseR, intensity){
   }
   // tiny white-hot core, also flickering
   const coreFlick = 0.7+0.3*Math.sin(t/40+cx*0.3);
-  ctx.globalAlpha = intensity*coreFlick;
-  ctx.fillStyle = 'rgba(255,250,225,0.9)';
-  ctx.beginPath(); ctx.arc(cx, cy, baseR*0.22*coreFlick, 0, Math.PI*2); ctx.fill();
+  ctx.globalAlpha = intensity*coreFlick*0.8;
+  ctx.fillStyle = 'rgba(255,225,170,0.85)';
+  ctx.beginPath(); ctx.arc(cx, cy, baseR*0.14*coreFlick, 0, Math.PI*2); ctx.fill();
   ctx.restore();
 }
 function drawBomb(b){
@@ -1228,13 +1228,13 @@ function drawFlameTongue(seed){
   ctx.bezierCurveTo(-5+wob*0.6,3,-4+wob2*0.6,-6,0,-11);
   ctx.bezierCurveTo(4-wob2*0.6,-6,5-wob*0.6,3,0,10);
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,225,130,0.8)';
+  ctx.fillStyle = 'rgba(255,170,50,0.75)';
   ctx.beginPath();
   ctx.moveTo(0,6);
   ctx.bezierCurveTo(-2.4,1,-2,-3,0,-7.5);
   ctx.bezierCurveTo(2,-3,2.4,1,0,6);
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,235,0.6)';
+  ctx.fillStyle = 'rgba(255,220,150,0.45)';
   ctx.beginPath(); ctx.ellipse(0, 1, 1.4, 2.6, 0, 0, Math.PI*2); ctx.fill();
   ctx.restore();
 }
@@ -1267,15 +1267,28 @@ function drawExplosionSprites(e, k){
     // actual flame-lick sprite art as the dominant, clearly visible shape
     const w = isCenter ? TILE : TILE*1.2;
     const h = isCenter ? TILE : TILE*1.0;
+    // shoot-out stretch: a fresh segment first appears elongated away from the
+    // center, like a tongue of fire shooting outward, then settles to normal —
+    // this is what makes a lengthening blast actually read as "fire growing"
+    const shootPhase = isCenter ? 1 : Math.min(1, localAge/150);
+    const stretchOut = isCenter ? 1 : 1 + (1-shootPhase)*1.1;
+    const hFar = h/2*stretchOut; // outward edge — stretches
+    const hNear = h/2; // edge toward the center — stays anchored
     // faint bloom only — just enough to soften the cutout edge, not wash out the art
     ctx.save();
     ctx.filter = 'blur(2.5px)';
     ctx.globalAlpha = a*0.35;
     ctx.globalCompositeOperation = 'lighter';
-    ctx.drawImage(drawImg, -w/2*1.08, -h/2*1.08, w*1.08, h*1.08);
+    ctx.drawImage(drawImg, -w/2*1.08, -hFar*1.08, w*1.08, (hFar+hNear)*1.08);
     ctx.restore();
-    ctx.drawImage(drawImg, -w/2, -h/2, w, h);
+    ctx.drawImage(drawImg, -w/2, -hFar, w, hFar+hNear);
     if (!isCenter) drawFlameTongue(gx*7.13 + gy*3.71);
+    // orange tint pass — keeps the flame color dominantly orange instead of
+    // reading as a generic white/red hot glow
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.globalAlpha = a*0.38;
+    ctx.fillStyle = '#ff7a1f';
+    ctx.fillRect(-w/2, -hFar, w, hFar+hNear);
     ctx.restore();
     if (Math.random() < 0.06*a) spawnEmbers(cx+(Math.random()*10-5), cy+(Math.random()*10-5), 1);
   };
