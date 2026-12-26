@@ -452,6 +452,10 @@ function drawScorches(){
   });
 }
 const held = { up:false, down:false, left:false, right:false };
+let heldOrder = []; // directions currently held, most-recently-pressed last
+function pressDir(dir){ if (!held[dir]) heldOrder.push(dir); held[dir] = true; }
+function releaseDir(dir){ held[dir] = false; heldOrder = heldOrder.filter(d => d !== dir); }
+function currentDir(){ return heldOrder.length ? heldOrder[heldOrder.length-1] : null; }
 
 function getHighScore(key){ return parseInt(localStorage.getItem('explode_hs_'+key)||'0',10); }
 function setHighScore(key, v){ if (v > getHighScore(key)) localStorage.setItem('explode_hs_'+key, String(v)); }
@@ -854,8 +858,8 @@ function updateHUD(){
 }
 
 // ─── Input ───────────────────────────────────────────────────────────────
-function moveDown(dir, e){ if (e) e.preventDefault(); held[dir] = true; }
-function moveUp(dir, e){ if (e) e.preventDefault(); held[dir] = false; }
+function moveDown(dir, e){ if (e) e.preventDefault(); pressDir(dir); }
+function moveUp(dir, e){ if (e) e.preventDefault(); releaseDir(dir); }
 function placeBomb(){ if (running && !paused && players[0] && players[0].alive) placeBombFor(players[0]); }
 function tapBomb(e){ e.preventDefault(); placeBomb(); }
 function detonateRemote(){ if (running && !paused && players[0]) detonateAllFor(players[0]); }
@@ -869,15 +873,16 @@ function togglePause(){
 }
 window.addEventListener('keydown', e => {
   const map = { ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', w:'up', s:'down', a:'left', d:'right', W:'up', S:'down', A:'left', D:'right' };
-  if (map[e.key]) { held[map[e.key]] = true; e.preventDefault(); }
+  if (map[e.key]) { pressDir(map[e.key]); e.preventDefault(); }
   if ((e.key===' '||e.key==='Enter') && !e.repeat) { placeBomb(); e.preventDefault(); }
   if ((e.key==='x'||e.key==='X') && !e.repeat) detonateRemote();
   if ((e.key==='p'||e.key==='P') && !e.repeat) togglePause();
 });
 window.addEventListener('keyup', e => {
   const map = { ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', w:'up', s:'down', a:'left', d:'right', W:'up', S:'down', A:'left', D:'right' };
-  if (map[e.key]) held[map[e.key]] = false;
+  if (map[e.key]) releaseDir(map[e.key]);
 });
+window.addEventListener('blur', () => { heldOrder = []; held.up = held.down = held.left = held.right = false; });
 
 // ─── Render ──────────────────────────────────────────────────────────────
 const THEMES = {
@@ -1225,32 +1230,32 @@ function drawBomb(b){
   // urgency glow — intensifies and reddens as the fuse runs down
   if (urgency > 0.15) drawFlameGlow(cx, cy-14-bounce, (6+10*urgency)*pulse, 0.25+0.45*urgency);
 
-  const bombImg = (() => {
-    const f = SPRITES.bombFrames;
-    if (f.length < 6) return SPRITES.bomb;
-    if (urgency > 0.85) return (Math.floor(Date.now()/90)%2===0) ? f[4] : f[5];
-    if (urgency > 0.65) return f[4];
-    if (urgency > 0.4) return f[3];
-    if (urgency > 0.18) return f[2];
-    return (Math.floor(Date.now()/500)%2===0) ? f[0] : f[1];
-  })();
-
-  if (bombImg) {
-    ctx.save();
-    ctx.translate(cx, cy-bounce); ctx.scale(pulse, pulse);
-    ctx.drawImage(bombImg, -TILE/2, -TILE/2, TILE, TILE);
-    ctx.restore();
-    return;
-  }
+  // Solid black bomb body — drawn procedurally so it always reads clearly
+  // against any floor tile (the old image sprites were near-transparent line art).
   ctx.save();
   ctx.translate(0, -bounce);
-  ctx.fillStyle = '#1a1a1a';
-  ctx.beginPath(); ctx.arc(cx, cy, 11*pulse, 0, Math.PI*2); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.25)';
-  ctx.beginPath(); ctx.arc(cx-4, cy-4, 4, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  const bodyR = 12*pulse;
+  ctx.beginPath(); ctx.arc(cx, cy, bodyR, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#0a0a0a';
+  ctx.beginPath(); ctx.arc(cx, cy, bodyR*0.92, 0, Math.PI*2); ctx.fill();
+  // top fuse cap
+  ctx.fillStyle = '#2a2a2a';
+  ctx.beginPath(); ctx.arc(cx+bodyR*0.55, cy-bodyR*0.75, bodyR*0.28, 0, Math.PI*2); ctx.fill();
+  // glossy highlight
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.beginPath(); ctx.ellipse(cx-bodyR*0.35, cy-bodyR*0.4, bodyR*0.3, bodyR*0.2, -0.5, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.beginPath(); ctx.arc(cx-bodyR*0.3, cy-bodyR*0.1, bodyR*0.12, 0, Math.PI*2); ctx.fill();
+  // fuse cord + animated spark tip
+  ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx+bodyR*0.55, cy-bodyR*1.0);
+  ctx.quadraticCurveTo(cx+bodyR*0.9, cy-bodyR*1.4, cx+bodyR*0.7, cy-bodyR*1.8);
+  ctx.stroke();
   const flicker = b.timer % 300 < 150;
   ctx.fillStyle = flicker ? '#ffcf4d' : '#ff6a3a';
-  ctx.fillRect(cx-1.5, cy-16, 3, 7);
+  ctx.beginPath(); ctx.arc(cx+bodyR*0.7, cy-bodyR*1.8, 3+urgency*1.5, 0, Math.PI*2); ctx.fill();
   ctx.restore();
 }
 // Organic animated flame tongue, drawn in the current (already translated/rotated) local
@@ -1733,7 +1738,7 @@ function loop(ts){
     if (p.isAI) {
       updateAI(p, dt, danger);
     } else {
-      const dir = ['up','down','left','right'].find(d => held[d]);
+      const dir = currentDir();
       if (dir) tryMovePlayer(p, dir, dt);
     }
     collectPowerups(p);
