@@ -86,6 +86,9 @@ body{
 }
 
 .game-wrap{ display:none; flex-direction:column; align-items:center; width:100%; }
+@media (max-width:480px){
+  .game-wrap{ padding-top:46px; }
+}
 .game-logo{
   font-family:'Poppins',sans-serif; font-weight:900; font-size:1.9rem; letter-spacing:1px;
   color:#fff; text-align:center; margin-bottom:8px; position:relative; z-index:1;
@@ -380,7 +383,8 @@ function spawnEmbers(cx, cy, count){
   }
 }
 function spawnSmokeSprite(cx, cy){
-  const frame = SPRITES.smokeFrames[Math.floor(Math.random()*SPRITES.smokeFrames.length)];
+  const useForest = mapTheme === 'forest' && SPRITES.smokeForest && Math.random() < 0.6;
+  const frame = useForest ? SPRITES.smokeForest : SPRITES.smokeFrames[Math.floor(Math.random()*SPRITES.smokeFrames.length)];
   if (!frame) return;
   particles.push({
     x:cx, y:cy, vx:(Math.random()*0.3-0.15), vy:-0.4-Math.random()*0.3,
@@ -974,6 +978,7 @@ const SPRITES = {
     SPRITES.floor[th] = [];
     load(`tiles/floor_${th}.png`, img => SPRITES.floor[th][0] = img);
     load(`tiles/floor_${th}_b.png`, img => SPRITES.floor[th][1] = img);
+    load(`tiles/floor_${th}_c.png`, img => SPRITES.floor[th][2] = img);
   });
   load('tiles/wall.png', img => SPRITES.wall = img);
   load('tiles/crate.png', img => SPRITES.crate = img);
@@ -996,6 +1001,9 @@ const SPRITES = {
   for (let i=1;i<=3;i++) load(`fx/explosion_mid_${i}.png`, img => SPRITES.explMidFrames[i-1] = img);
   for (let i=1;i<=3;i++) load(`fx/explosion_tip_${i}.png`, img => SPRITES.explTipFrames[i-1] = img);
   for (let i=1;i<=3;i++) load(`fx/smoke_${i}.png`, img => SPRITES.smokeFrames[i-1] = img);
+  load('fx/smoke_forest.png', img => SPRITES.smokeForest = img);
+  load('environment/firefly.png', img => SPRITES.fireflyImg = img);
+  load('environment/pink_flower.png', img => SPRITES.pinkFlowerImg = img);
   for (let i=1;i<=4;i++) load(`crate_states/crate_${i}.png`, img => SPRITES.crateFrames[i-1] = img);
   ['fire_power','bomb_plus','speed_up','shield'].forEach(name => load(`items/${name}.png`, img => SPRITES.items[name] = img));
 })();
@@ -1276,13 +1284,19 @@ function drawAmbientFront(){
     const glow = 0.5+0.5*Math.sin(t/400+f.phase*2);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const grad = ctx.createRadialGradient(f.x,f.y,0,f.x,f.y,f.r*4.5);
-    grad.addColorStop(0, `rgba(220,255,140,${0.55*glow})`);
-    grad.addColorStop(1, 'rgba(220,255,140,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.arc(f.x,f.y,f.r*4.5,0,Math.PI*2); ctx.fill();
-    ctx.fillStyle = `rgba(255,255,220,${0.85*glow})`;
-    ctx.beginPath(); ctx.arc(f.x,f.y,f.r*0.5,0,Math.PI*2); ctx.fill();
+    if (SPRITES.fireflyImg) {
+      const s = f.r*9*(0.7+0.3*glow);
+      ctx.globalAlpha = 0.55+0.45*glow;
+      ctx.drawImage(SPRITES.fireflyImg, f.x-s/2, f.y-s/2, s, s);
+    } else {
+      const grad = ctx.createRadialGradient(f.x,f.y,0,f.x,f.y,f.r*4.5);
+      grad.addColorStop(0, `rgba(220,255,140,${0.55*glow})`);
+      grad.addColorStop(1, 'rgba(220,255,140,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.arc(f.x,f.y,f.r*4.5,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = `rgba(255,255,220,${0.85*glow})`;
+      ctx.beginPath(); ctx.arc(f.x,f.y,f.r*0.5,0,Math.PI*2); ctx.fill();
+    }
     ctx.restore();
   });
 }
@@ -1364,10 +1378,10 @@ function drawFloor(){
   const spriteArr = SPRITES.floor[mapTheme];
   const tiles = ASSETS.floor[mapTheme];
   for (let y=0;y<ROWS;y++) for (let x=0;x<COLS;x++) {
-    const variant = (x+y)%2;
-    const sprite = spriteArr && (spriteArr[variant] || spriteArr[0]);
+    const variant3 = (x*5+y*7)%3; // 3-way mix when a 3rd floor variant is loaded
+    const sprite = spriteArr && (spriteArr[variant3] || spriteArr[(x+y)%2] || spriteArr[0]);
     if (sprite) ctx.drawImage(sprite, x*TILE, y*TILE, TILE, TILE);
-    else ctx.drawImage(tiles[variant], x*TILE, y*TILE, TILE, TILE);
+    else ctx.drawImage(tiles[(x+y)%2], x*TILE, y*TILE, TILE, TILE);
   }
   decorations.forEach(d => drawDeco(d));
 }
@@ -1410,6 +1424,9 @@ function drawDeco(d){
     ctx.beginPath(); ctx.moveTo(0,-12); ctx.lineTo(6,0); ctx.lineTo(0,6); ctx.lineTo(-6,0); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1; ctx.stroke();
   } else if (d.icon === 'flower') {
+    if (SPRITES.pinkFlowerImg) {
+      ctx.drawImage(SPRITES.pinkFlowerImg, -9, -17, 18, 18);
+    } else {
     ctx.fillStyle = '#3f8a38';
     ctx.beginPath(); ctx.moveTo(0,2); ctx.quadraticCurveTo(3,-1,0,-4); ctx.quadraticCurveTo(-3,-1,0,2); ctx.fill();
     const petals = 5, pr = 2.6;
@@ -1420,6 +1437,7 @@ function drawDeco(d){
     }
     ctx.fillStyle = '#ffd24d';
     ctx.beginPath(); ctx.arc(0,-6,1.4,0,Math.PI*2); ctx.fill();
+    }
   } else if (d.icon === 'tombstone') {
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
     ctx.beginPath(); ctx.ellipse(0,8,6,2,0,0,Math.PI*2); ctx.fill();
@@ -1523,8 +1541,16 @@ function drawBomb(b){
   // urgency glow — intensifies and reddens as the fuse runs down
   if (urgency > 0.15) drawFlameGlow(cx, cy-14-bounce, (6+10*urgency)*pulse, 0.25+0.45*urgency);
 
-  // Solid black bomb body — drawn procedurally so it always reads clearly
-  // against any floor tile (the old image sprites were near-transparent line art).
+  if (SPRITES.bomb) {
+    // real illustrated bomb art — scaled to the tile slot explicitly (never
+    // drawn at native size) and animated via pulse/bounce transforms only.
+    ctx.save();
+    ctx.translate(cx, cy-bounce); ctx.scale(pulse, pulse);
+    ctx.drawImage(SPRITES.bomb, -TILE*0.62, -TILE*0.62, TILE*1.24, TILE*1.24);
+    ctx.restore();
+    return;
+  }
+  // Procedural fallback — solid black bomb, used only if the art fails to load.
   ctx.save();
   ctx.translate(0, -bounce);
   ctx.fillStyle = 'rgba(0,0,0,0.3)';
@@ -1532,15 +1558,12 @@ function drawBomb(b){
   ctx.beginPath(); ctx.arc(cx, cy, bodyR, 0, Math.PI*2); ctx.fill();
   ctx.fillStyle = '#0a0a0a';
   ctx.beginPath(); ctx.arc(cx, cy, bodyR*0.92, 0, Math.PI*2); ctx.fill();
-  // top fuse cap
   ctx.fillStyle = '#2a2a2a';
   ctx.beginPath(); ctx.arc(cx+bodyR*0.55, cy-bodyR*0.75, bodyR*0.28, 0, Math.PI*2); ctx.fill();
-  // glossy highlight
   ctx.fillStyle = 'rgba(255,255,255,0.28)';
   ctx.beginPath(); ctx.ellipse(cx-bodyR*0.35, cy-bodyR*0.4, bodyR*0.3, bodyR*0.2, -0.5, 0, Math.PI*2); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,0.14)';
   ctx.beginPath(); ctx.arc(cx-bodyR*0.3, cy-bodyR*0.1, bodyR*0.12, 0, Math.PI*2); ctx.fill();
-  // fuse cord + animated spark tip
   ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(cx+bodyR*0.55, cy-bodyR*1.0);
