@@ -817,11 +817,11 @@ function beginStage(){
   players = [];
   const humanChar = CHAR_OPTIONS[charIndex];
   players.push(makePlayer(spawnSpots[0][0], spawnSpots[0][1], humanChar, false));
+  const botChars = CHAR_OPTIONS.filter(c => c.spriteKey !== humanChar.spriteKey);
   let ci = 0;
   for (let i=0;i<botCount;i++) {
-    while (COLORS[ci].name.toLowerCase() === humanChar.spriteKey) ci = (ci+1)%COLORS.length;
-    players.push(makePlayer(spawnSpots[i+1][0], spawnSpots[i+1][1], COLORS[ci], true));
-    ci = (ci+1)%COLORS.length;
+    players.push(makePlayer(spawnSpots[i+1][0], spawnSpots[i+1][1], botChars[ci % botChars.length], true));
+    ci++;
   }
   document.getElementById('stageLabel').textContent = mode==='arcade' ? ('STAGE '+stage) : 'DEATHMATCH';
   matchTime = mode === 'deathmatch' ? 90000 : 0;
