@@ -273,6 +273,9 @@ const PLAYER_SIZE = 24;
 const BOMB_FUSE = 2200;
 const EXPLOSION_LIFE = 420;
 const POWERUP_CHANCE = 0.32;
+const FIRE_DROP_CHANCE = 0.2; // chance a destroyed crate reveals a Fire Power-Up
+const BOMB_DROP_CHANCE = 0.15; // chance a destroyed crate reveals a Bomb Power-Up (+1 bomb)
+const FIRE_RANGE_MAX = 5;
 const COLORS = [
   { name:'Red',    body:'#ff4d4d', dark:'#a81f1f' },
   { name:'Blue',   body:'#4da6ff', dark:'#1f5fa8' },
@@ -291,6 +294,9 @@ let matchTime = 0;
 let running = false;
 let paused = false;
 let lastTs = 0;
+let introT = 0;
+const INTRO_DURATION = 1100;
+let endPending = false;
 let rafId = null;
 
 let grid = [];
@@ -299,6 +305,15 @@ let explosions = [];
 let powerups = [];
 let players = [];
 let particles = [];
+let scorches = [];
+let crateBreaks = [];
+let screenShakeT = 0, screenShakeMag = 0;
+let flashAlpha = 0;
+function triggerShake(mag, dur){ screenShakeMag = Math.max(screenShakeMag, mag); screenShakeT = Math.max(screenShakeT, dur); }
+function triggerFlash(a){ flashAlpha = Math.max(flashAlpha, a); }
+function spawnScorch(cx, cy, size){
+  scorches.push({ x:cx, y:cy, size:size||TILE*0.75, life:5000, maxLife:5000 });
+}
 
 function spawnSparks(cx, cy, count, color){
   for (let i=0;i<count;i++) {
@@ -319,6 +334,25 @@ function spawnSmoke(cx, cy, count){
       color:'#555', type:'smoke'
     });
   }
+}
+function spawnEmbers(cx, cy, count){
+  for (let i=0;i<count;i++) {
+    const a = Math.random()*Math.PI*2, sp = 0.4+Math.random()*1.4;
+    particles.push({
+      x:cx, y:cy, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-0.9,
+      life:600+Math.random()*500, maxLife:1100, size:1.2+Math.random()*1.6,
+      color:'#ff9a3a', type:'ember', gravity:true, flicker:Math.random()*10
+    });
+  }
+}
+function spawnSmokeSprite(cx, cy){
+  const frame = SPRITES.smokeFrames[Math.floor(Math.random()*SPRITES.smokeFrames.length)];
+  if (!frame) return;
+  particles.push({
+    x:cx, y:cy, vx:(Math.random()*0.3-0.15), vy:-0.4-Math.random()*0.3,
+    life:1400+Math.random()*600, maxLife:2000, size:TILE*(1.1+Math.random()*0.4),
+    type:'smokeImg', img:frame, rot:(Math.random()*0.6-0.3)
+  });
 }
 function spawnDust(cx, cy){
   for (let i=0;i<3;i++) {
@@ -354,18 +388,44 @@ function drawParticles(){
     const k = Math.max(0, p.life/p.maxLife);
     ctx.save();
     if (p.type==='spark') {
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = k;
       ctx.fillStyle = p.color;
       ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+    } else if (p.type==='ember') {
+      ctx.globalCompositeOperation = 'lighter';
+      const flick = 0.6+0.4*Math.sin((Date.now()/60)+(p.flicker||0));
+      ctx.globalAlpha = k*flick;
+      const rg = ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.size*2);
+      rg.addColorStop(0,'#fff2c2'); rg.addColorStop(0.5,p.color); rg.addColorStop(1,'rgba(255,80,20,0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size*2, 0, Math.PI*2); ctx.fill();
     } else if (p.type==='smoke') {
       ctx.globalAlpha = k*0.35;
       ctx.fillStyle = p.color;
       ctx.beginPath(); ctx.arc(p.x, p.y, p.size*(1.6-k*0.6), 0, Math.PI*2); ctx.fill();
+    } else if (p.type==='smokeImg') {
+      ctx.globalAlpha = k*0.6;
+      ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      const s = p.size*(1.3-k*0.3);
+      ctx.drawImage(p.img, -s/2, -s/2, s, s);
     } else {
       ctx.globalAlpha = k;
       ctx.fillStyle = p.color;
       ctx.fillRect(p.x-p.size/2, p.y-p.size/2, p.size, p.size);
     }
+    ctx.restore();
+  });
+}
+function drawScorches(){
+  scorches.forEach(s => {
+    const k = Math.max(0, s.life/s.maxLife);
+    ctx.save();
+    ctx.globalAlpha = k*0.5;
+    const rg = ctx.createRadialGradient(s.x,s.y,0,s.x,s.y,s.size);
+    rg.addColorStop(0,'rgba(10,8,8,0.9)'); rg.addColorStop(0.7,'rgba(10,8,8,0.5)'); rg.addColorStop(1,'rgba(10,8,8,0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.size, 0, Math.PI*2); ctx.fill();
     ctx.restore();
   });
 }
@@ -554,17 +614,28 @@ function explodeBomb(b){
       if (grid[cy][cx] === SOFT) {
         grid[cy][cx] = EMPTY;
         spawnDebris(cx*TILE+TILE/2, cy*TILE+TILE/2, THEMES[mapTheme].crateColor);
-        if (Math.random() < POWERUP_CHANCE) spawnPowerup(cx, cy);
+        spawnDebris(cx*TILE+TILE/2, cy*TILE+TILE/2, darken(THEMES[mapTheme].crateColor,30));
+        spawnScorch(cx*TILE+TILE/2, cy*TILE+TILE/2, TILE*0.6);
+        if (SPRITES.crateFrames.length >= 4) crateBreaks.push({ gx:cx, gy:cy, age:0, duration:360 });
+        if (Math.random() < FIRE_DROP_CHANCE) spawnFirePowerup(cx, cy);
+        else if (Math.random() < BOMB_DROP_CHANCE) spawnBombPowerup(cx, cy);
+        else if (Math.random() < SHIELD_DROP_CHANCE) spawnShieldPowerup(cx, cy);
+        else if (Math.random() < POWERUP_CHANCE) spawnPowerup(cx, cy);
         break;
       }
       const chained = bombs.find(ob => !ob.dead && ob.gx===cx && ob.gy===cy);
-      if (chained) { chained.timer = 0; }
+      if (chained) { chained.timer = 0; chained._chained = true; }
     }
   });
   explosions.push({ cx:b.gx, cy:b.gy, reach, t: EXPLOSION_LIFE });
   const bx = b.gx*TILE+TILE/2, by = b.gy*TILE+TILE/2;
   spawnSparks(bx, by, 18, '#ffd27a');
-  spawnSmoke(bx, by, 6);
+  spawnEmbers(bx, by, 10);
+  spawnSmoke(bx, by, 7);
+  spawnScorch(bx, by, TILE*0.85);
+  const chainBonus = b._chained ? 1.6 : 1;
+  triggerShake(11*chainBonus, 260);
+  triggerFlash(0.4*chainBonus);
   players.forEach(p => {
     if (!p.alive) return;
     const pgx = Math.round((p.x-TILE/2)/TILE), pgy = Math.round((p.y-TILE/2)/TILE);
@@ -573,6 +644,11 @@ function explodeBomb(b){
 }
 function damagePlayer(p, killer){
   if (!p.alive || p.hitFlash > 0) return;
+  if (p.shieldUntil && performance.now() < p.shieldUntil) {
+    spawnSparks(p.x, p.y, 10, '#6ad7ff');
+    beep(600, 0.1, 'sine');
+    return;
+  }
   p.alive = false;
   p.hitFlash = 600;
   beep(140, 0.25, 'sawtooth');
@@ -582,16 +658,43 @@ function damagePlayer(p, killer){
   }
 }
 function spawnPowerup(cx, cy){
-  const types = ['speed','bomb','range','kick','remote'];
+  const types = ['speed','kick','remote'];
   const t = types[Math.floor(Math.random()*types.length)];
   powerups.push({ x:cx, y:cy, type:t });
+}
+const SHIELD_DROP_CHANCE = 0.1;
+const SHIELD_DURATION = 6000;
+function spawnShieldPowerup(cx, cy){
+  powerups.push({ x:cx, y:cy, type:'shield', bornAt: performance.now() });
+}
+function spawnFirePowerup(cx, cy){
+  powerups.push({ x:cx, y:cy, type:'fire', bornAt: performance.now() });
+}
+function spawnBombPowerup(cx, cy){
+  powerups.push({ x:cx, y:cy, type:'bomb', bornAt: performance.now() });
 }
 function collectPowerups(p){
   const pgx = Math.round((p.x-TILE/2)/TILE), pgy = Math.round((p.y-TILE/2)/TILE);
   powerups = powerups.filter(pu => {
     if (pu.x===pgx && pu.y===pgy) {
       applyPowerup(p, pu.type);
-      beep(900, 0.08, 'sine');
+      const wx = pu.x*TILE+TILE/2, wy = pu.y*TILE+TILE/2;
+      if (pu.type === 'fire') {
+        spawnSparks(wx, wy, 14, '#ffb23a');
+        spawnEmbers(wx, wy, 6);
+        beep(700, 0.07, 'triangle');
+        setTimeout(() => beep(1200, 0.1, 'triangle'), 45);
+      } else if (pu.type === 'bomb') {
+        spawnSparks(wx, wy, 10, '#ffd27a');
+        beep(220, 0.06, 'square');
+        setTimeout(() => beep(440, 0.09, 'square'), 50);
+      } else if (pu.type === 'shield') {
+        spawnSparks(wx, wy, 12, '#6ad7ff');
+        beep(500, 0.08, 'sine');
+        setTimeout(() => beep(900, 0.12, 'sine'), 60);
+      } else {
+        beep(900, 0.08, 'sine');
+      }
       return false;
     }
     return true;
@@ -600,9 +703,10 @@ function collectPowerups(p){
 function applyPowerup(p, type){
   if (type==='speed') p.speed = Math.min(p.speed+0.0012, 0.0075);
   if (type==='bomb') p.maxBombs = Math.min(p.maxBombs+1, 6);
-  if (type==='range') p.range = Math.min(p.range+1, 8);
+  if (type==='fire') p.range = Math.min(p.range+1, FIRE_RANGE_MAX);
   if (type==='kick') p.kick = true;
   if (type==='remote') p.remote = true;
+  if (type==='shield') p.shieldUntil = performance.now() + SHIELD_DURATION;
 }
 
 // ─── AI ────────────────────────────────────────────────────────────────
@@ -680,6 +784,8 @@ function beginStage(){
   document.getElementById('stageLabel').textContent = mode==='arcade' ? ('STAGE '+stage) : 'DEATHMATCH';
   matchTime = mode === 'deathmatch' ? 90000 : 0;
   running = true; paused = false;
+  endPending = false;
+  introT = INTRO_DURATION;
   updateHUD();
   document.getElementById('detBtn').disabled = true;
   lastTs = performance.now();
@@ -754,7 +860,11 @@ let mapTheme = 'forest';
 //                                   row 0 = facing down, row 1 = facing up, row 2 = facing side
 //                                   (side row is flipped automatically for 'left'); 3 walk frames per row
 //                                 colors: red, blue, green, yellow
-const SPRITES = { floor:{}, wall:null, crate:null, bomb:null, explCenter:null, explMid:null, explTip:null, char:{} };
+const SPRITES = {
+  floor:{}, wall:null, crate:null, bomb:null, explCenter:null, explMid:null, explTip:null, char:{},
+  bombFrames:[], explCenterFrames:[], explMidFrames:[], explTipFrames:[], smokeFrames:[], crateFrames:[],
+  items:{},
+};
 (function loadSprites(){
   const base = 'assets/explode/sprites/';
   function load(path, onok){
@@ -771,6 +881,14 @@ const SPRITES = { floor:{}, wall:null, crate:null, bomb:null, explCenter:null, e
   load('fx/explosion_mid.png', img => SPRITES.explMid = img);
   load('fx/explosion_tip.png', img => SPRITES.explTip = img);
   ['red','blue','green','yellow'].forEach(col => load(`characters/${col}_walk.png`, img => SPRITES.char[col] = img));
+  // richer animated variants — used automatically when present, single-frame sprites above stay as fallback
+  for (let i=1;i<=6;i++) load(`fx/bomb_${i}.png`, img => SPRITES.bombFrames[i-1] = img);
+  for (let i=1;i<=3;i++) load(`fx/explosion_center_${i}.png`, img => SPRITES.explCenterFrames[i-1] = img);
+  for (let i=1;i<=3;i++) load(`fx/explosion_mid_${i}.png`, img => SPRITES.explMidFrames[i-1] = img);
+  for (let i=1;i<=3;i++) load(`fx/explosion_tip_${i}.png`, img => SPRITES.explTipFrames[i-1] = img);
+  for (let i=1;i<=3;i++) load(`fx/smoke_${i}.png`, img => SPRITES.smokeFrames[i-1] = img);
+  for (let i=1;i<=4;i++) load(`crate_states/crate_${i}.png`, img => SPRITES.crateFrames[i-1] = img);
+  ['fire_power','bomb_plus','speed_up','shield'].forEach(name => load(`items/${name}.png`, img => SPRITES.items[name] = img));
 })();
 
 // ─── Procedural texture/sprite asset system (original art, pre-rendered once per theme) ──
@@ -1006,16 +1124,78 @@ function drawHard(x,y){
 function drawSoft(x,y){
   ctx.drawImage(SPRITES.crate || ASSETS.crate[mapTheme], x*TILE, y*TILE);
 }
+// Organic, flickering fire glow — layered irregular blobs instead of one flat disc,
+// so bombs/explosions/powerups read as real flame instead of a neon circle.
+function drawFlameGlow(cx, cy, baseR, intensity){
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const t = Date.now();
+  const layers = 3;
+  for (let i=0;i<layers;i++) {
+    const seed = i*37.1 + Math.floor(cx)*0.7 + Math.floor(cy)*1.3;
+    const flick = 0.55 + 0.45*Math.sin(t/55 + seed) * Math.sin(t/23 + seed*1.7);
+    const jx = Math.sin(t/70 + seed)*baseR*0.18;
+    const jy = Math.cos(t/90 + seed*1.4)*baseR*0.14;
+    const r = baseR*(0.75+0.3*((i+1)/layers))*(0.85+0.15*flick);
+    const a = intensity*(0.5-i*0.12)*(0.6+0.4*Math.abs(flick));
+    const g = ctx.createRadialGradient(cx+jx, cy+jy, 0, cx+jx, cy+jy, r);
+    g.addColorStop(0, `rgba(255,${200-i*20},${90-i*20},${a})`);
+    g.addColorStop(0.55, `rgba(255,${120-i*15},30,${a*0.5})`);
+    g.addColorStop(1, 'rgba(255,60,10,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx+jx, cy+jy, r, 0, Math.PI*2); ctx.fill();
+  }
+  // tiny white-hot core, also flickering
+  const coreFlick = 0.7+0.3*Math.sin(t/40+cx*0.3);
+  ctx.globalAlpha = intensity*coreFlick;
+  ctx.fillStyle = 'rgba(255,250,225,0.9)';
+  ctx.beginPath(); ctx.arc(cx, cy, baseR*0.22*coreFlick, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
+}
 function drawBomb(b){
   const cx = b.gx*TILE+TILE/2, cy = b.gy*TILE+TILE/2;
-  const pulse = 1 + 0.12*Math.sin(b.timer/90);
-  if (SPRITES.bomb) {
+  const urgency = 1 - Math.max(0, Math.min(1, b.timer/BOMB_FUSE));
+  const pulseFreq = 95 - 55*urgency;
+  const pulse = 1 + (0.1+0.1*urgency)*Math.sin(b.timer/pulseFreq);
+  const bounce = Math.abs(Math.sin(b.timer/(150-70*urgency))) * (1+urgency*1.5);
+
+  // periodic fuse sparks/embers, faster as detonation nears
+  const emberInterval = 280 - 180*urgency;
+  const bucket = Math.floor((BOMB_FUSE-b.timer)/emberInterval);
+  if (b._emberBucket !== bucket) {
+    b._emberBucket = bucket;
+    spawnSparks(cx, cy-14-bounce, 2, '#ffd27a');
+    if (urgency > 0.5) spawnEmbers(cx, cy-14-bounce, 1);
+  }
+
+  // ground shadow
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath(); ctx.ellipse(cx, cy+10, 9*pulse, 3, 0, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
+
+  // urgency glow — intensifies and reddens as the fuse runs down
+  if (urgency > 0.15) drawFlameGlow(cx, cy-14-bounce, (6+10*urgency)*pulse, 0.25+0.45*urgency);
+
+  const bombImg = (() => {
+    const f = SPRITES.bombFrames;
+    if (f.length < 6) return SPRITES.bomb;
+    if (urgency > 0.85) return (Math.floor(Date.now()/90)%2===0) ? f[4] : f[5];
+    if (urgency > 0.65) return f[4];
+    if (urgency > 0.4) return f[3];
+    if (urgency > 0.18) return f[2];
+    return (Math.floor(Date.now()/500)%2===0) ? f[0] : f[1];
+  })();
+
+  if (bombImg) {
     ctx.save();
-    ctx.translate(cx, cy); ctx.scale(pulse, pulse);
-    ctx.drawImage(SPRITES.bomb, -TILE/2, -TILE/2, TILE, TILE);
+    ctx.translate(cx, cy-bounce); ctx.scale(pulse, pulse);
+    ctx.drawImage(bombImg, -TILE/2, -TILE/2, TILE, TILE);
     ctx.restore();
     return;
   }
+  ctx.save();
+  ctx.translate(0, -bounce);
   ctx.fillStyle = '#1a1a1a';
   ctx.beginPath(); ctx.arc(cx, cy, 11*pulse, 0, Math.PI*2); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,0.25)';
@@ -1023,19 +1203,140 @@ function drawBomb(b){
   const flicker = b.timer % 300 < 150;
   ctx.fillStyle = flicker ? '#ffcf4d' : '#ff6a3a';
   ctx.fillRect(cx-1.5, cy-16, 3, 7);
+  ctx.restore();
+}
+// Organic animated flame tongue, drawn in the current (already translated/rotated) local
+// space, pointing "up" to match the mid/tip sprite convention — layers a wavy, flickering
+// lick of fire over the flat sprite so the blast reads as real fire instead of a static icon.
+function drawFlameTongue(seed){
+  const t = Date.now();
+  const wob = Math.sin(t/90+seed)*2.4;
+  const wob2 = Math.cos(t/130+seed*1.7)*1.8;
+  const stretch = 0.9+0.15*Math.sin(t/110+seed*2.2);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.scale(1, stretch);
+  ctx.fillStyle = 'rgba(255,80,20,0.5)';
+  ctx.beginPath();
+  ctx.moveTo(0,14);
+  ctx.bezierCurveTo(-9+wob, 4, -7+wob2, -9, 0,-16);
+  ctx.bezierCurveTo(7-wob2, -9, 9-wob, 4, 0,14);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,150,40,0.65)';
+  ctx.beginPath();
+  ctx.moveTo(0,10);
+  ctx.bezierCurveTo(-5+wob*0.6,3,-4+wob2*0.6,-6,0,-11);
+  ctx.bezierCurveTo(4-wob2*0.6,-6,5-wob*0.6,3,0,10);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,225,130,0.8)';
+  ctx.beginPath();
+  ctx.moveTo(0,6);
+  ctx.bezierCurveTo(-2.4,1,-2,-3,0,-7.5);
+  ctx.bezierCurveTo(2,-3,2.4,1,0,6);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,235,0.6)';
+  ctx.beginPath(); ctx.ellipse(0, 1, 1.4, 2.6, 0, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
 }
 function drawExplosionSprites(e, k){
-  const alpha = Math.min(1, k+0.2);
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  const drawTile = (img, gx, gy, angle) => {
+  const age = EXPLOSION_LIFE - e.t; // ms since ignition, 0 -> EXPLOSION_LIFE
+  const STAGGER = 32; // ms delay per tile distance — makes the blast travel outward
+  const fadeStart = EXPLOSION_LIFE*0.5;
+  const fadeOut = age > fadeStart ? Math.max(0, 1-(age-fadeStart)/(EXPLOSION_LIFE-fadeStart)) : 1;
+
+  const drawTile = (img, gx, gy, angle, dist, frames, isCenter) => {
+    const localAge = age - dist*STAGGER;
+    if (localAge < 0) return;
+    const alphaIn = Math.min(1, localAge/18);
+    const a = alphaIn*fadeOut;
+    if (a <= 0.01) return;
+    const popScale = localAge < 80 ? 1.35 - 0.35*(localAge/80) : 1;
+    // pick the ignition / full-blast / fading frame when the richer 3-frame set is present
+    let drawImg = img;
+    if (frames && frames.length >= 3) {
+      if (fadeOut < 0.97) drawImg = frames[2];
+      else if (localAge < 70) drawImg = frames[0];
+      else drawImg = frames[1];
+    }
+    if (!drawImg) return;
     const cx = gx*TILE+TILE/2, cy = gy*TILE+TILE/2;
     ctx.save();
-    ctx.translate(cx, cy); ctx.rotate(angle);
-    ctx.drawImage(img, -TILE/2, -TILE/2, TILE, TILE);
+    ctx.globalAlpha = a;
+    ctx.translate(cx, cy); ctx.rotate(angle); ctx.scale(popScale, popScale);
+    // draw mid segments slightly oversized so neighbors touch, but keep the
+    // actual flame-lick sprite art as the dominant, clearly visible shape
+    const w = isCenter ? TILE : TILE*1.2;
+    const h = isCenter ? TILE : TILE*1.0;
+    // faint bloom only — just enough to soften the cutout edge, not wash out the art
+    ctx.save();
+    ctx.filter = 'blur(2.5px)';
+    ctx.globalAlpha = a*0.35;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(drawImg, -w/2*1.08, -h/2*1.08, w*1.08, h*1.08);
+    ctx.restore();
+    ctx.drawImage(drawImg, -w/2, -h/2, w, h);
+    if (!isCenter) drawFlameTongue(gx*7.13 + gy*3.71);
+    ctx.restore();
+    if (Math.random() < 0.06*a) spawnEmbers(cx+(Math.random()*10-5), cy+(Math.random()*10-5), 1);
+  };
+
+  // thin connective glow along each lit arm — just enough to bridge the gaps
+  // between segments without burying the flame sprite's own shape
+  const drawBeam = (angle, dx, dy, reach) => {
+    let litDist = 0;
+    for (let i=1; i<=reach; i++) {
+      const localAge = age - i*STAGGER;
+      if (localAge < 0) break;
+      litDist = i + Math.min(1, localAge/90);
+    }
+    if (litDist <= 0) return;
+    const len = Math.min(litDist, reach) * TILE;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = fadeOut*0.4;
+    ctx.translate(e.cx*TILE+TILE/2, e.cy*TILE+TILE/2);
+    ctx.rotate(angle);
+    const g = ctx.createLinearGradient(0, 0, 0, -len);
+    g.addColorStop(0, 'rgba(255,180,80,0.6)');
+    g.addColorStop(0.4, 'rgba(230,90,20,0.4)');
+    g.addColorStop(1, 'rgba(180,30,10,0)');
+    ctx.fillStyle = g;
+    const bw = TILE*0.3;
+    ctx.beginPath();
+    ctx.moveTo(-bw/2, 0);
+    ctx.lineTo(-bw/2, -len+bw/2);
+    ctx.quadraticCurveTo(-bw/2, -len, 0, -len);
+    ctx.quadraticCurveTo(bw/2, -len, bw/2, -len+bw/2);
+    ctx.lineTo(bw/2, 0);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   };
-  drawTile(SPRITES.explCenter, e.cx, e.cy, 0);
+
+  // bright flickering core glow, hottest at ignition, shrinking/fading as the blast ages
+  if (fadeOut > 0) {
+    const ccx = e.cx*TILE+TILE/2, ccy = e.cy*TILE+TILE/2;
+    const ignitionBoost = age < 90 ? 1.6 - 0.6*(age/90) : 1;
+    drawFlameGlow(ccx, ccy, TILE*0.7*ignitionBoost, fadeOut*0.95);
+  }
+
+  // expanding shockwave ring — the single biggest cue that a blast is POWERFUL
+  const shockDur = 280;
+  if (age < shockDur) {
+    const sk = age/shockDur; // 0 -> 1
+    const maxReach = Math.max(e.reach.up, e.reach.down, e.reach.left, e.reach.right, 1);
+    const ccx = e.cx*TILE+TILE/2, ccy = e.cy*TILE+TILE/2;
+    const ringR = TILE*0.3 + sk*TILE*(maxReach+0.6);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = (1-sk)*0.8;
+    ctx.strokeStyle = 'rgba(255,220,150,0.9)';
+    ctx.lineWidth = 5*(1-sk)+1.5;
+    ctx.beginPath(); ctx.arc(ccx, ccy, ringR, 0, Math.PI*2); ctx.stroke();
+    ctx.restore();
+  }
+
+  drawTile(SPRITES.explCenter, e.cx, e.cy, 0, 0, SPRITES.explCenterFrames, true);
   const arms = [
     ['up', e.reach.up, 0, -1, 0],
     ['down', e.reach.down, Math.PI, 1, 0],
@@ -1044,10 +1345,17 @@ function drawExplosionSprites(e, k){
   ];
   arms.forEach(([name, reach, angle, dy, dx]) => {
     if (!reach) return;
-    for (let i=1; i<reach; i++) drawTile(SPRITES.explMid, e.cx+dx*i, e.cy+dy*i, angle);
-    drawTile(SPRITES.explTip, e.cx+dx*reach, e.cy+dy*reach, angle);
+    drawBeam(angle, dx, dy, reach);
+    for (let i=1; i<reach; i++) drawTile(SPRITES.explMid, e.cx+dx*i, e.cy+dy*i, angle, i, SPRITES.explMidFrames, false);
+    drawTile(SPRITES.explTip, e.cx+dx*reach, e.cy+dy*reach, angle, reach, SPRITES.explTipFrames, false);
   });
-  ctx.restore();
+
+  // lingering smoke puffs that outlast the flame itself
+  if (fadeOut < 0.8 && SPRITES.smokeFrames.length >= 2 && !e._smokeSpawned) {
+    e._smokeSpawned = true;
+    const ccx = e.cx*TILE+TILE/2, ccy = e.cy*TILE+TILE/2;
+    spawnSmokeSprite(ccx, ccy);
+  }
 }
 function drawExplosion(e){
   const k = Math.max(0, e.t/EXPLOSION_LIFE);
@@ -1087,9 +1395,105 @@ function drawExplosion(e){
   ctx.beginPath(); ctx.arc(centerX, centerY, halfW*0.85, 0, Math.PI*2); ctx.fill();
   ctx.restore();
 }
+function drawItemIcon(cx, cy, img, glowColor, fallback){
+  const bob = Math.sin(Date.now()/220)*2;
+  const y = cy + bob;
+  const pulse = 0.85 + 0.15*Math.sin(Date.now()/140);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath(); ctx.ellipse(cx, cy+9, 7, 2.4, 0, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
+  if (img) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(cx, y, 0, cx, y, 15*pulse);
+    g.addColorStop(0, glowColor+'99'); g.addColorStop(1, glowColor+'00');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx, y, 15*pulse, 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+    const s = TILE*0.62*pulse;
+    ctx.drawImage(img, cx-s/2, y-s/2, s, s);
+    return;
+  }
+  drawFlameGlow(cx, y, 11*pulse, 0.5);
+  fallback(cx, y, pulse);
+}
+function drawFirePowerup(cx, cy){
+  drawItemIcon(cx, cy, SPRITES.items.fire_power, '#ff7a1f', (cx, y) => {
+    ctx.save();
+    ctx.translate(cx, y);
+    ctx.fillStyle = '#ff7a1f';
+    ctx.beginPath();
+    ctx.moveTo(0, 8);
+    ctx.bezierCurveTo(-6, 4, -5, -4, 0, -11);
+    ctx.bezierCurveTo(5, -4, 6, 4, 0, 8);
+    ctx.fill();
+    ctx.fillStyle = '#ffd24d';
+    ctx.beginPath();
+    ctx.moveTo(0, 5);
+    ctx.bezierCurveTo(-3, 2, -2.6, -2, 0, -6.5);
+    ctx.bezierCurveTo(2.6, -2, 3, 2, 0, 5);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,230,0.9)';
+    ctx.beginPath(); ctx.ellipse(0, 2, 1.3, 2.4, 0, 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+  });
+}
+function drawBombPowerup(cx, cy){
+  drawItemIcon(cx, cy, SPRITES.items.bomb_plus, '#ffb23a', (cx, y) => {
+    ctx.save();
+    ctx.translate(cx, y);
+    const bg = ctx.createRadialGradient(-3,-3,1,0,0,9);
+    bg.addColorStop(0, '#4a4a52'); bg.addColorStop(0.5,'#1e1e22'); bg.addColorStop(1,'#0a0a0c');
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.arc(0, 2, 8, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.beginPath(); ctx.arc(-3, -1, 2.6, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(3,-5); ctx.quadraticCurveTo(7,-9,5,-12); ctx.stroke();
+    const flick = Math.sin(Date.now()/80);
+    ctx.fillStyle = flick > 0 ? '#ffd24d' : '#ff8a2a';
+    ctx.beginPath(); ctx.arc(5,-12,2.2,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#1a1a1a';
+    ctx.beginPath(); ctx.arc(6, 7, 6.2, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#ffd24d';
+    ctx.beginPath(); ctx.arc(6, 7, 5, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#2a1a06';
+    ctx.font = 'bold 7px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('+1', 6, 7.5);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.restore();
+  });
+}
+function drawShieldPowerup(cx, cy){
+  drawItemIcon(cx, cy, SPRITES.items.shield, '#6ad7ff', (cx, y) => {
+    ctx.save();
+    ctx.translate(cx, y);
+    ctx.fillStyle = '#4fb8e8';
+    ctx.beginPath();
+    ctx.moveTo(0,-9); ctx.lineTo(7,-5); ctx.lineTo(7,3); ctx.lineTo(0,9); ctx.lineTo(-7,3); ctx.lineTo(-7,-5);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.beginPath();
+    ctx.moveTo(0,-7); ctx.lineTo(4.5,-4); ctx.lineTo(4.5,2); ctx.lineTo(0,6.5); ctx.lineTo(-4.5,2); ctx.lineTo(-4.5,-4);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  });
+}
+function drawSpeedPowerup(cx, cy){
+  drawItemIcon(cx, cy, SPRITES.items.speed_up, '#7affb2', (cx, y) => {
+    ctx.font = '16px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('👟', cx, y+1);
+    ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+  });
+}
 function drawPowerup(pu){
   const cx = pu.x*TILE+TILE/2, cy = pu.y*TILE+TILE/2;
-  const icon = { speed:'👟', bomb:'💣', range:'🔥', kick:'🦵', remote:'📡' }[pu.type];
+  if (pu.type === 'fire') { drawFirePowerup(cx, cy); return; }
+  if (pu.type === 'bomb') { drawBombPowerup(cx, cy); return; }
+  if (pu.type === 'shield') { drawShieldPowerup(cx, cy); return; }
+  if (pu.type === 'speed') { drawSpeedPowerup(cx, cy); return; }
+  const icon = { kick:'🦵', remote:'📡' }[pu.type];
   ctx.fillStyle = 'rgba(255,255,255,0.12)';
   ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI*2); ctx.fill();
   ctx.font = '16px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
@@ -1143,6 +1547,7 @@ function drawPlayer(p){
       ctx.fillText('CPU', 0, -22+bodyY);
       ctx.textAlign = 'left';
     }
+    drawShieldAura(p, bodyY);
     ctx.restore();
     return;
   }
@@ -1202,6 +1607,27 @@ function drawPlayer(p){
     ctx.fillText('CPU', 0, -22+bodyY);
     ctx.textAlign = 'left';
   }
+  drawShieldAura(p, bodyY);
+  ctx.restore();
+}
+function drawShieldAura(p, bodyY){
+  if (!p.shieldUntil) return;
+  const remain = p.shieldUntil - performance.now();
+  if (remain <= 0) return;
+  const fade = remain < 1200 ? (Math.sin(remain/80) * 0.5 + 0.5) : 1;
+  const pulse = 0.9 + 0.1*Math.sin(Date.now()/160);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = fade*0.6;
+  const g = ctx.createRadialGradient(0, bodyY, 2, 0, bodyY, 16*pulse);
+  g.addColorStop(0, 'rgba(120,220,255,0)');
+  g.addColorStop(0.7, 'rgba(100,215,255,0.35)');
+  g.addColorStop(1, 'rgba(100,215,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0, bodyY, 16*pulse, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = `rgba(150,230,255,${fade*0.8})`;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(0, bodyY, 14*pulse, 0, Math.PI*2); ctx.stroke();
   ctx.restore();
 }
 
@@ -1212,6 +1638,13 @@ function loop(ts){
   const dt = Math.min(ts-lastTs, 48);
   lastTs = ts;
   if (paused) return;
+
+  if (introT > 0) {
+    introT = Math.max(0, introT - dt);
+    updateParticles(dt);
+    render();
+    return;
+  }
 
   if (mode === 'deathmatch') {
     matchTime -= dt;
@@ -1249,17 +1682,42 @@ function loop(ts){
   explosions = explosions.filter(e => e.t > 0);
   bombs = bombs.filter(b => !b.dead);
   updateParticles(dt);
+  scorches.forEach(s => s.life -= dt);
+  scorches = scorches.filter(s => s.life > 0);
+  crateBreaks.forEach(c => c.age += dt);
+  crateBreaks = crateBreaks.filter(c => c.age < c.duration);
+  if (screenShakeT > 0) screenShakeT = Math.max(0, screenShakeT - dt);
+  if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt/90);
 
   updateHUD();
   render();
   checkEndConditions();
 }
 function render(){
+  ctx.clearRect(0, 0, COLS*TILE, ROWS*TILE);
+  ctx.save();
+  if (screenShakeT > 0) {
+    const k = screenShakeT / 260;
+    ctx.translate((Math.random()*2-1)*screenShakeMag*k, (Math.random()*2-1)*screenShakeMag*k);
+  } else {
+    screenShakeMag = 0;
+  }
   drawFloor();
+  drawScorches();
   for (let y=0;y<ROWS;y++) for (let x=0;x<COLS;x++) {
     if (grid[y][x]===HARD) drawHard(x,y);
     else if (grid[y][x]===SOFT) drawSoft(x,y);
   }
+  crateBreaks.forEach(c => {
+    const t = c.age/c.duration;
+    const idx = t < 0.4 ? 1 : (t < 0.75 ? 2 : 3);
+    const img = SPRITES.crateFrames[idx];
+    if (!img) return;
+    ctx.save();
+    ctx.globalAlpha = 1-Math.max(0,(t-0.75)/0.25)*0.5;
+    ctx.drawImage(img, c.gx*TILE, c.gy*TILE, TILE, TILE);
+    ctx.restore();
+  });
   powerups.forEach(drawPowerup);
   bombs.forEach(b => { if (!b.dead) drawBomb(b); });
   players.slice().sort((a,b)=>a.y-b.y).forEach(drawPlayer);
@@ -1271,16 +1729,50 @@ function render(){
   vg.addColorStop(1, 'rgba(0,0,0,0.35)');
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, COLS*TILE, ROWS*TILE);
+  ctx.restore();
+  if (flashAlpha > 0) {
+    ctx.save();
+    ctx.globalAlpha = flashAlpha;
+    ctx.fillStyle = '#fff6d8';
+    ctx.fillRect(0, 0, COLS*TILE, ROWS*TILE);
+    ctx.restore();
+  }
+  if (introT > 0) drawStageIntro();
+}
+function drawStageIntro(){
+  const w = COLS*TILE, h = ROWS*TILE;
+  const t = introT / INTRO_DURATION; // 1 -> 0
+  const fadeIn = Math.min(1, (INTRO_DURATION-introT)/220);
+  const fadeOut = introT < 260 ? introT/260 : 1;
+  const a = fadeIn*fadeOut;
+  ctx.save();
+  ctx.globalAlpha = a*0.55;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalAlpha = a;
+  const label = mode==='arcade' ? ('STAGE '+stage) : 'DEATHMATCH';
+  const scale = 1 + Math.max(0, t-0.85)*1.5;
+  ctx.translate(w/2, h/2);
+  ctx.scale(scale, scale);
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.fillText(label, 2, 2);
+  ctx.fillStyle = '#ffd24d';
+  ctx.fillText(label, 0, 0);
+  ctx.restore();
 }
 
 function checkEndConditions(){
+  if (endPending) return;
   const human = players[0];
+  const trigger = () => { endPending = true; setTimeout(endMatch, 900); };
   if (mode === 'arcade') {
     const botsLeft = players.filter(p => p.isAI && p.alive).length;
-    if (!human.alive) { endMatch(); return; }
-    if (botsLeft === 0) { endMatch(); return; }
+    if (!human.alive) { trigger(); return; }
+    if (botsLeft === 0) { trigger(); return; }
   } else {
-    if (!human.alive) { endMatch(); return; }
+    if (!human.alive) { trigger(); return; }
   }
 }
 function endMatch(){
