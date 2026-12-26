@@ -246,10 +246,10 @@ canvas#arena{
   </div>
   <div class="controls">
     <div class="dpad">
-      <button class="dbtn d-up" onmousedown="moveDown('up')" onmouseup="moveUp('up')" onmouseleave="moveUp('up')" ontouchstart="moveDown('up',event)" ontouchend="moveUp('up',event)" ontouchcancel="moveUp('up',event)">▲</button>
-      <button class="dbtn d-down" onmousedown="moveDown('down')" onmouseup="moveUp('down')" onmouseleave="moveUp('down')" ontouchstart="moveDown('down',event)" ontouchend="moveUp('down',event)" ontouchcancel="moveUp('down',event)">▼</button>
-      <button class="dbtn d-left" onmousedown="moveDown('left')" onmouseup="moveUp('left')" onmouseleave="moveUp('left')" ontouchstart="moveDown('left',event)" ontouchend="moveUp('left',event)" ontouchcancel="moveUp('left',event)">◀</button>
-      <button class="dbtn d-right" onmousedown="moveDown('right')" onmouseup="moveUp('right')" onmouseleave="moveUp('right')" ontouchstart="moveDown('right',event)" ontouchend="moveUp('right',event)" ontouchcancel="moveUp('right',event)">▶</button>
+      <button class="dbtn d-up" data-dir="up">▲</button>
+      <button class="dbtn d-down" data-dir="down">▼</button>
+      <button class="dbtn d-left" data-dir="left">◀</button>
+      <button class="dbtn d-right" data-dir="right">▶</button>
       <div class="d-center"></div>
     </div>
     <div class="action-col">
@@ -858,8 +858,32 @@ function updateHUD(){
 }
 
 // ─── Input ───────────────────────────────────────────────────────────────
-function moveDown(dir, e){ if (e) e.preventDefault(); pressDir(dir); }
-function moveUp(dir, e){ if (e) e.preventDefault(); releaseDir(dir); }
+// D-pad buttons use Pointer Events with pointer capture so the release always
+// reaches the button that started the press, even if the finger/cursor slides
+// off it first — plain mouse/touch handlers could leave a direction "stuck".
+const dpadPointers = new Map(); // pointerId -> dir, so a release anywhere can find its button
+document.querySelectorAll('.dbtn[data-dir]').forEach(btn => {
+  const dir = btn.dataset.dir;
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    btn.setPointerCapture(e.pointerId);
+    dpadPointers.set(e.pointerId, dir);
+    pressDir(dir);
+  });
+  btn.addEventListener('lostpointercapture', e => {
+    dpadPointers.delete(e.pointerId);
+    releaseDir(dir);
+  });
+});
+// Safety net: a pointerup/cancel for a tracked pointer always releases its direction,
+// even if it fires on another element (finger slid off the button) — prevents a
+// direction from getting stuck held.
+['pointerup','pointercancel'].forEach(evt => {
+  window.addEventListener(evt, e => {
+    const dir = dpadPointers.get(e.pointerId);
+    if (dir) { releaseDir(dir); dpadPointers.delete(e.pointerId); }
+  });
+});
 function placeBomb(){ if (running && !paused && players[0] && players[0].alive) placeBombFor(players[0]); }
 function tapBomb(e){ e.preventDefault(); placeBomb(); }
 function detonateRemote(){ if (running && !paused && players[0]) detonateAllFor(players[0]); }
