@@ -232,6 +232,7 @@ canvas#arena{
     <div class="hud-stat"><div class="hud-label">❤️ Lives</div><div class="hud-val" id="hudLives">3</div></div>
     <div class="hud-stat"><div class="hud-label">⭐ Score</div><div class="hud-val" id="hudScore">0</div></div>
     <div class="hud-stat"><div class="hud-label" id="hudTimeLabel">🤖 Bots</div><div class="hud-val" id="hudTime">3</div></div>
+    <div class="hud-stat" id="hudCratesStat"><div class="hud-label">📦 Boxes</div><div class="hud-val" id="hudCrates">0</div></div>
     <div class="hud-icons" id="hudPerks">💣<span id="hudBombs">1</span> 🔥<span id="hudRange">1</span></div>
   </div>
   <div class="arena-stack">
@@ -844,8 +845,11 @@ function updateHUD(){
   document.getElementById('detBtn').disabled = !p.remote;
   if (mode === 'arcade') {
     document.getElementById('hudTime').textContent = players.filter(x=>x.alive && x.isAI).length;
+    document.getElementById('hudCratesStat').style.display = '';
+    document.getElementById('hudCrates').textContent = cratesLeft();
   } else {
     document.getElementById('hudTime').textContent = Math.max(0, Math.ceil(matchTime/1000));
+    document.getElementById('hudCratesStat').style.display = 'none';
   }
 }
 
@@ -1820,6 +1824,11 @@ function drawStageIntro(){
   ctx.restore();
 }
 
+function cratesLeft(){
+  let n = 0;
+  for (let y=0;y<ROWS;y++) for (let x=0;x<COLS;x++) if (grid[y][x] === SOFT) n++;
+  return n;
+}
 function checkEndConditions(){
   if (endPending) return;
   const human = players[0];
@@ -1827,7 +1836,8 @@ function checkEndConditions(){
   if (mode === 'arcade') {
     const botsLeft = players.filter(p => p.isAI && p.alive).length;
     if (!human.alive) { trigger(); return; }
-    if (botsLeft === 0) { trigger(); return; }
+    // stage only clears once every bot is defeated AND every crate is destroyed
+    if (botsLeft === 0 && cratesLeft() === 0) { trigger(); return; }
   } else {
     if (!human.alive) { trigger(); return; }
   }
