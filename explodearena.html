@@ -307,6 +307,9 @@ const CHAR_OPTIONS = [
 
 const canvas = document.getElementById('arena');
 const ctx = canvas.getContext('2d');
+// Simple device heuristic — cuts ambient particle counts on weaker hardware so
+// the battlefield FX stay smooth on mobile instead of tanking the frame rate.
+const REDUCED_FX = (navigator.hardwareConcurrency || 4) <= 4 || /Mobi|Android/i.test(navigator.userAgent);
 
 let mode = 'arcade';
 let charIndex = 0;
@@ -329,6 +332,9 @@ let players = [];
 let particles = [];
 let scorches = [];
 let crateBreaks = [];
+let grassBends = [];
+let shockwaves = [];
+let ambient = { fireflies:[], rays:[], grass:[] };
 let screenShakeT = 0, screenShakeMag = 0;
 let flashAlpha = 0;
 function triggerShake(mag, dur){ screenShakeMag = Math.max(screenShakeMag, mag); screenShakeT = Math.max(screenShakeT, dur); }
@@ -665,6 +671,14 @@ function explodeBomb(b){
   spawnEmbers(bx, by, 10);
   spawnSmoke(bx, by, 7);
   spawnScorch(bx, by, TILE*0.85);
+  shockwaves.push({ x:bx, y:by, t:0, duration:420, maxR: (Math.max(reach.up,reach.down,reach.left,reach.right,1)+0.6)*TILE });
+  // grass bends away from the blast along every cell it actually reaches
+  cells.forEach(([cx,cy]) => {
+    if (grid[cy][cx] === HARD) return;
+    const dx = cx - b.gx, dy = cy - b.gy;
+    const ang = (dx===0 && dy===0) ? Math.random()*Math.PI*2 : Math.atan2(dy,dx);
+    grassBends.push({ x:cx*TILE+TILE/2, y:cy*TILE+TILE/2, ang, t:0, duration:650+Math.random()*200 });
+  });
   const chainBonus = b._chained ? 1.6 : 1;
   triggerShake(11*chainBonus, 260);
   triggerFlash(0.4*chainBonus);
@@ -815,7 +829,9 @@ function beginStage(){
   const density = mode === 'arcade' ? Math.min(0.55 + stage*0.02, 0.72) : 0.6;
   grid = genGrid(density);
   bombs = []; explosions = []; powerups = []; particles = [];
+  grassBends = []; shockwaves = [];
   genDecorations();
+  initAmbient();
   const spawnSpots = [[1,1],[COLS-2,1],[1,ROWS-2],[COLS-2,ROWS-2]];
   const botCount = mode === 'arcade' ? Math.min(2+stage, 3) : 3;
   players = [];
@@ -910,7 +926,7 @@ window.addEventListener('blur', () => { heldOrder = []; held.up = held.down = he
 
 // ─── Render ──────────────────────────────────────────────────────────────
 const THEMES = {
-  forest:   { floorA:'#5aa63f', floorB:'#4f9838', crateColor:'#a9793f', wallColor:'#9aa0a8', accent:'#6ee86e', deco:['tree','rock','flower','flower'] },
+  forest:   { floorA:'#4fb83a', floorB:'#3fa02e', crateColor:'#a9793f', wallColor:'#9aa0a8', accent:'#9bff6e', deco:['tree','rock','flower','flower'] },
   graveyard:{ floorA:'#454d63', floorB:'#3d445a', crateColor:'#a9793f', wallColor:'#9aa0a8', accent:'#b98ad1', deco:['tombstone','tombstone','skull','torch'] },
   jungle:   { floorA:'#2f6b24', floorB:'#2a601f', crateColor:'#a9793f', wallColor:'#9aa0a8', accent:'#8be86e', deco:['bamboo','bush','pond','flower'] },
   lava:     { floorA:'#332420', floorB:'#2b1d1a', crateColor:'#a9793f', wallColor:'#9aa0a8', accent:'#ff7a2a', deco:['lavacrack','rock','lavacrack'] },
@@ -987,12 +1003,34 @@ function buildFloorTile(theme, variant){
   const c = makeTileCanvas(); const g = c.getContext('2d');
   g.fillStyle = variant ? t.floorB : t.floorA; g.fillRect(0,0,TILE,TILE);
   if (theme === 'forest') {
-    g.fillStyle = 'rgba(255,255,255,0.08)';
-    g.fillRect(0,0,TILE,TILE/2);
-    g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 1;
-    for (let i=0;i<3;i++){ g.beginPath(); const x=Math.random()*TILE; g.moveTo(x,0); g.quadraticCurveTo(x+(Math.random()*6-3),TILE/2,x+(Math.random()*6-3),TILE); g.stroke(); }
-    g.fillStyle = 'rgba(60,110,50,0.5)';
-    for (let i=0;i<5;i++){ g.beginPath(); g.arc(Math.random()*TILE, Math.random()*TILE, 1.6, 0, Math.PI*2); g.fill(); }
+    // dappled sunlight patches breaking through a canopy
+    for (let i=0;i<3;i++){
+      const sx = Math.random()*TILE, sy = Math.random()*TILE, sr = 6+Math.random()*7;
+      const sg = g.createRadialGradient(sx,sy,0,sx,sy,sr);
+      sg.addColorStop(0, 'rgba(255,248,180,0.22)');
+      sg.addColorStop(1, 'rgba(255,248,180,0)');
+      g.fillStyle = sg; g.beginPath(); g.arc(sx,sy,sr,0,Math.PI*2); g.fill();
+    }
+    // darker undergrowth shadow patches for depth
+    for (let i=0;i<2;i++){
+      const sx = Math.random()*TILE, sy = Math.random()*TILE, sr = 5+Math.random()*5;
+      const sg = g.createRadialGradient(sx,sy,0,sx,sy,sr);
+      sg.addColorStop(0, 'rgba(10,40,10,0.18)');
+      sg.addColorStop(1, 'rgba(10,40,10,0)');
+      g.fillStyle = sg; g.beginPath(); g.arc(sx,sy,sr,0,Math.PI*2); g.fill();
+    }
+    // layered grass-blade clusters, varied vivid greens
+    const blades = [['rgba(30,90,18,0.65)',7],['rgba(70,170,40,0.7)',6],['rgba(150,230,90,0.55)',4]];
+    blades.forEach(([color,count]) => {
+      g.strokeStyle = color; g.lineWidth = 1.1; g.lineCap = 'round';
+      for (let i=0;i<count;i++){
+        const bx = Math.random()*TILE, by = Math.random()*TILE+4, bh = 3+Math.random()*4, bend = (Math.random()*4-2);
+        g.beginPath(); g.moveTo(bx,by); g.quadraticCurveTo(bx+bend*0.5,by-bh*0.6,bx+bend,by-bh); g.stroke();
+      }
+    });
+    // tiny clover/flower speck highlights
+    g.fillStyle = 'rgba(255,255,255,0.3)';
+    for (let i=0;i<3;i++){ g.beginPath(); g.arc(Math.random()*TILE, Math.random()*TILE, 0.8, 0, Math.PI*2); g.fill(); }
   } else if (theme === 'dungeon') {
     g.fillStyle = 'rgba(255,255,255,0.1)';
     g.fillRect(0,0,TILE,TILE/2);
@@ -1083,6 +1121,149 @@ Object.keys(THEMES).forEach(th => {
   ASSETS.wall[th] = buildWallTile(th);
   ASSETS.crate[th] = buildCrateTile(th);
 });
+// ─── Ambient life + environmental reactions ───────────────────────────────
+function initAmbient(){
+  ambient.fireflies = []; ambient.rays = []; ambient.grass = [];
+  if (mapTheme === 'forest') {
+    const n = REDUCED_FX ? 7 : 14;
+    for (let i=0;i<n;i++){
+      ambient.fireflies.push({
+        baseX: Math.random()*CW, baseY: Math.random()*CH,
+        x:0, y:0, phase: Math.random()*Math.PI*2, speed: 0.6+Math.random()*0.8,
+        r: 1.4+Math.random()*1.1,
+      });
+    }
+    const rayCount = REDUCED_FX ? 2 : 4;
+    for (let i=0;i<rayCount;i++){
+      ambient.rays.push({ seed:i*713, w: TILE*(1.3+Math.random()*1.3), speed: 5+Math.random()*5 });
+    }
+    const grassCount = REDUCED_FX ? 10 : 24;
+    for (let i=0;i<grassCount;i++){
+      const gx = Math.floor(Math.random()*COLS), gy = Math.floor(Math.random()*ROWS);
+      ambient.grass.push({ gx, gy, ox:(Math.random()-0.5)*TILE*0.5, oy:(Math.random()-0.5)*TILE*0.5, phase: Math.random()*Math.PI*2, h: 5+Math.random()*4 });
+    }
+  }
+}
+function updateAmbient(dt){
+  if (mapTheme !== 'forest') return;
+  const t = Date.now();
+  ambient.fireflies.forEach(f => {
+    f.x = f.baseX + Math.sin(t/900*f.speed + f.phase)*16;
+    f.y = f.baseY + Math.cos(t/1300*f.speed + f.phase*1.3)*11;
+  });
+}
+function drawAmbientBack(){
+  if (mapTheme !== 'forest') return;
+  const t = Date.now();
+  ambient.grass.forEach(g => {
+    if (!(grid[g.gy] && grid[g.gy][g.gx] === EMPTY)) return;
+    const cx = g.gx*TILE+TILE/2+g.ox, cy = g.gy*TILE+TILE/2+g.oy;
+    const sway = Math.sin(t/500+g.phase)*2.2;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(32,96,24,0.6)';
+    ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    for (let i=-1;i<=1;i++){
+      ctx.beginPath();
+      ctx.moveTo(cx+i*2.2, cy);
+      ctx.quadraticCurveTo(cx+i*2.2+sway*0.6, cy-g.h*0.6, cx+i*2.2+sway, cy-g.h);
+      ctx.stroke();
+    }
+    ctx.restore();
+  });
+  ambient.rays.forEach(r => {
+    const x = ((r.seed + t/1000*r.speed*TILE) % (CW+r.w*2)) - r.w;
+    const grad = ctx.createLinearGradient(x,0,x+r.w*0.6,CH);
+    grad.addColorStop(0,'rgba(255,250,205,0)');
+    grad.addColorStop(0.5,'rgba(255,250,205,0.09)');
+    grad.addColorStop(1,'rgba(255,250,205,0)');
+    ctx.save();
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(x,0); ctx.lineTo(x+r.w,0); ctx.lineTo(x+r.w*0.25,CH); ctx.lineTo(x-r.w*0.75,CH);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  });
+}
+function drawAmbientFront(){
+  if (mapTheme !== 'forest') return;
+  const t = Date.now();
+  ambient.fireflies.forEach(f => {
+    const glow = 0.5+0.5*Math.sin(t/400+f.phase*2);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const grad = ctx.createRadialGradient(f.x,f.y,0,f.x,f.y,f.r*4.5);
+    grad.addColorStop(0, `rgba(220,255,140,${0.55*glow})`);
+    grad.addColorStop(1, 'rgba(220,255,140,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(f.x,f.y,f.r*4.5,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = `rgba(255,255,220,${0.85*glow})`;
+    ctx.beginPath(); ctx.arc(f.x,f.y,f.r*0.5,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+  });
+}
+// Grass/dirt pushed outward by a blast — a quick radiating streak that fades back.
+function drawGrassBends(){
+  grassBends.forEach(g => {
+    const k = g.t/g.duration;
+    const alpha = k<0.15 ? k/0.15 : Math.max(0, 1-((k-0.15)/0.85));
+    if (alpha<=0) return;
+    ctx.save();
+    ctx.translate(g.x, g.y); ctx.rotate(g.ang);
+    ctx.globalAlpha = alpha*0.55;
+    ctx.strokeStyle = 'rgba(28,66,18,0.85)';
+    ctx.lineWidth = 2; ctx.lineCap = 'round';
+    for (let i=-1;i<=1;i++){
+      ctx.beginPath();
+      ctx.moveTo(2,i*5);
+      ctx.lineTo(9+k*7,i*5*1.6);
+      ctx.stroke();
+    }
+    ctx.restore();
+  });
+}
+// Expanding shockwave ring from each bomb's detonation point.
+function drawShockwaves(){
+  shockwaves.forEach(s => {
+    const k = s.t/s.duration;
+    const r = s.maxR*k;
+    ctx.save();
+    ctx.globalAlpha = (1-k)*0.5;
+    ctx.strokeStyle = 'rgba(255,224,160,0.9)';
+    ctx.lineWidth = 3*(1-k)+1;
+    ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI*2); ctx.stroke();
+    ctx.restore();
+  });
+}
+// Map of "x,y" -> glow intensity (0..1) for every cell currently lit by an active
+// explosion, so nearby walls/crates can flash warm light from the fire.
+function litCells(){
+  const m = new Map();
+  const set = (cx,cy,v) => { const key=cx+','+cy; m.set(key, Math.max(m.get(key)||0, v)); };
+  explosions.forEach(e => {
+    const k = Math.max(0, e.t/EXPLOSION_LIFE);
+    set(e.cx, e.cy, k);
+    for (let i=1;i<=e.reach.up;i++) set(e.cx, e.cy-i, k*Math.max(0,1-i*0.12));
+    for (let i=1;i<=e.reach.down;i++) set(e.cx, e.cy+i, k*Math.max(0,1-i*0.12));
+    for (let i=1;i<=e.reach.left;i++) set(e.cx-i, e.cy, k*Math.max(0,1-i*0.12));
+    for (let i=1;i<=e.reach.right;i++) set(e.cx+i, e.cy, k*Math.max(0,1-i*0.12));
+    [[0,-1,e.reach.up],[0,1,e.reach.down],[-1,0,e.reach.left],[1,0,e.reach.right]].forEach(([dx,dy,r]) => {
+      set(e.cx+dx*(r+1), e.cy+dy*(r+1), k*0.5);
+    });
+  });
+  return m;
+}
+function drawTileGlow(x, y, intensity){
+  if (intensity<=0) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const cx = x*TILE+TILE/2, cy = y*TILE+TILE/2;
+  const grad = ctx.createRadialGradient(cx,cy,0,cx,cy,TILE*0.8);
+  grad.addColorStop(0, `rgba(255,170,70,${0.45*intensity})`);
+  grad.addColorStop(1, 'rgba(255,170,70,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(x*TILE-TILE*0.4, y*TILE-TILE*0.4, TILE*1.8, TILE*1.8);
+  ctx.restore();
+}
 let decorations = [];
 function genDecorations(){
   decorations = [];
@@ -1776,6 +1957,11 @@ function loop(ts){
   scorches = scorches.filter(s => s.life > 0);
   crateBreaks.forEach(c => c.age += dt);
   crateBreaks = crateBreaks.filter(c => c.age < c.duration);
+  shockwaves.forEach(s => s.t += dt);
+  shockwaves = shockwaves.filter(s => s.t < s.duration);
+  grassBends.forEach(g => g.t += dt);
+  grassBends = grassBends.filter(g => g.t < g.duration);
+  updateAmbient(dt);
   if (screenShakeT > 0) screenShakeT = Math.max(0, screenShakeT - dt);
   if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt/90);
 
@@ -1793,10 +1979,15 @@ function render(){
     screenShakeMag = 0;
   }
   drawFloor();
+  drawAmbientBack();
+  drawGrassBends();
   drawScorches();
+  const lit = litCells();
   for (let y=0;y<ROWS;y++) for (let x=0;x<COLS;x++) {
     if (grid[y][x]===HARD) drawHard(x,y);
     else if (grid[y][x]===SOFT) drawSoft(x,y);
+    const glow = lit.get(x+','+y);
+    if (glow) drawTileGlow(x, y, glow);
   }
   crateBreaks.forEach(c => {
     const t = c.age/c.duration;
@@ -1812,7 +2003,9 @@ function render(){
   bombs.forEach(b => { if (!b.dead) drawBomb(b); });
   players.slice().sort((a,b)=>a.y-b.y).forEach(drawPlayer);
   explosions.forEach(drawExplosion);
+  drawShockwaves();
   drawParticles();
+  drawAmbientFront();
   // vignette
   const vg = ctx.createRadialGradient(COLS*TILE/2, ROWS*TILE/2, TILE*4, COLS*TILE/2, ROWS*TILE/2, TILE*8);
   vg.addColorStop(0, 'rgba(0,0,0,0)');
