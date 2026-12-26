@@ -126,6 +126,15 @@ canvas#arena{
   border:3px solid #e8ab4f; border-radius:12px;
   box-shadow:0 0 24px rgba(255,120,40,0.15) inset, 0 0 18px rgba(255,170,60,0.35), 0 4px 14px rgba(0,0,0,0.5);
 }
+.arena-stack{ position:relative; display:flex; justify-content:center; }
+.stage-toast{
+  position:absolute; top:14%; left:50%; transform:translate(-50%,-10px);
+  background:rgba(10,8,6,0.85); border:2px solid #ffd27a; border-radius:10px;
+  padding:8px 18px; color:#ffe9b8; font-family:'Poppins',sans-serif; font-weight:800;
+  font-size:0.85rem; letter-spacing:1px; text-align:center; white-space:nowrap;
+  opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; z-index:5;
+}
+.stage-toast.show{ opacity:1; transform:translate(-50%,0); }
 .arena-bottom{
   width:416px; max-width:96vw; background:rgba(20,12,14,0.95);
   border:2px solid #d99a3f; border-radius:999px;
@@ -225,7 +234,10 @@ canvas#arena{
     <div class="hud-stat"><div class="hud-label" id="hudTimeLabel">🤖 Bots</div><div class="hud-val" id="hudTime">3</div></div>
     <div class="hud-icons" id="hudPerks">💣<span id="hudBombs">1</span> 🔥<span id="hudRange">1</span></div>
   </div>
-  <canvas id="arena" width="416" height="352"></canvas>
+  <div class="arena-stack">
+    <canvas id="arena" width="416" height="352"></canvas>
+    <div class="stage-toast" id="stageToast"></div>
+  </div>
   <div class="arena-bottom">
     <span id="stageLabel">STAGE 1</span>
     <span class="stripe-divider"></span>
@@ -657,6 +669,14 @@ function explodeBomb(b){
     if (cells.some(([cx,cy]) => cx===pgx && cy===pgy)) damagePlayer(p, b.owner);
   });
 }
+let toastT = null;
+function showStageToast(text, duration){
+  const el = document.getElementById('stageToast');
+  el.textContent = text;
+  el.classList.add('show');
+  if (toastT) clearTimeout(toastT);
+  toastT = setTimeout(() => el.classList.remove('show'), duration || 1400);
+}
 function damagePlayer(p, killer){
   if (!p.alive || p.hitFlash > 0) return;
   if (p.shieldUntil && performance.now() < p.shieldUntil) {
@@ -670,6 +690,12 @@ function damagePlayer(p, killer){
   if (killer && killer !== p) {
     killer.score += 100;
     if (killer === players[0]) score += 100;
+  }
+  if (p.isAI && mode === 'arcade') {
+    const botsLeft = players.filter(x => x.isAI && x.alive).length;
+    showStageToast(botsLeft > 0 ? `${p.name.toUpperCase()} DEFEATED — ${botsLeft} LEFT` : `${p.name.toUpperCase()} DEFEATED — ALL CLEAR!`, 1600);
+  } else if (!p.isAI) {
+    showStageToast('YOU WERE DEFEATED', 1600);
   }
 }
 function spawnPowerup(cx, cy){
@@ -801,6 +827,7 @@ function beginStage(){
   running = true; paused = false;
   endPending = false;
   introT = INTRO_DURATION;
+  document.getElementById('stageToast').classList.remove('show');
   updateHUD();
   document.getElementById('detBtn').disabled = true;
   lastTs = performance.now();
