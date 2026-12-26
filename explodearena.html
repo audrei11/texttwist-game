@@ -121,10 +121,13 @@ body{
 .hud-val{ font-size:1.05rem; font-weight:800; color:#ffd27a; text-shadow:0 0 6px rgba(255,180,80,0.6); }
 .hud-icons{ display:flex; gap:8px; align-items:center; font-size:0.85rem; padding:0 6px; }
 canvas#arena{
-  display:block; max-width:96vw; width:416px; height:auto;
-  background:#1c2a1c; image-rendering:pixelated;
+  display:block; width:min(88vw, 780px); max-width:96vw; height:auto;
+  background:#1c2a1c; image-rendering:auto;
   border:3px solid #e8ab4f; border-radius:12px;
   box-shadow:0 0 24px rgba(255,120,40,0.15) inset, 0 0 18px rgba(255,170,60,0.35), 0 4px 14px rgba(0,0,0,0.5);
+}
+@media (max-width:640px){
+  canvas#arena{ width:96vw; }
 }
 .arena-stack{ position:relative; display:flex; justify-content:center; }
 .stage-toast{
@@ -236,7 +239,7 @@ canvas#arena{
     <div class="hud-icons" id="hudPerks">💣<span id="hudBombs">1</span> 🔥<span id="hudRange">1</span></div>
   </div>
   <div class="arena-stack">
-    <canvas id="arena" width="416" height="352"></canvas>
+    <canvas id="arena" width="832" height="704"></canvas>
     <div class="stage-toast" id="stageToast"></div>
   </div>
   <div class="arena-bottom">
@@ -307,6 +310,9 @@ const CHAR_OPTIONS = [
 
 const canvas = document.getElementById('arena');
 const ctx = canvas.getContext('2d');
+// Canvas backing store is rendered at 2x the TILE-unit coordinate system below,
+// so the battlefield can be displayed much larger (see CSS) without going soft/blurry.
+ctx.scale(2, 2);
 // Simple device heuristic — cuts ambient particle counts on weaker hardware so
 // the battlefield FX stay smooth on mobile instead of tanking the frame rate.
 const REDUCED_FX = (navigator.hardwareConcurrency || 4) <= 4 || /Mobi|Android/i.test(navigator.userAgent);
@@ -952,7 +958,7 @@ let mapTheme = 'forest';
 //                                   (side row is flipped automatically for 'left'); 3 walk frames per row
 //                                 colors: red, blue, green, yellow
 const SPRITES = {
-  floor:{}, wall:null, crate:null, bomb:null, explCenter:null, explMid:null, explTip:null, char:{},
+  floor:{}, wall:null, crate:null, wallByTheme:{}, crateByTheme:{}, bomb:null, explCenter:null, explMid:null, explTip:null, char:{},
   bombFrames:[], explCenterFrames:[], explMidFrames:[], explTipFrames:[], smokeFrames:[], crateFrames:[],
   items:{}, portraits:{},
 };
@@ -964,9 +970,19 @@ const SPRITES = {
     img.onerror = () => {};
     img.src = base + path;
   }
-  Object.keys(THEMES).forEach(th => load(`tiles/floor_${th}.png`, img => SPRITES.floor[th] = img));
+  Object.keys(THEMES).forEach(th => {
+    SPRITES.floor[th] = [];
+    load(`tiles/floor_${th}.png`, img => SPRITES.floor[th][0] = img);
+    load(`tiles/floor_${th}_b.png`, img => SPRITES.floor[th][1] = img);
+  });
   load('tiles/wall.png', img => SPRITES.wall = img);
   load('tiles/crate.png', img => SPRITES.crate = img);
+  // optional per-theme overrides (e.g. forest's mossy/vine-wrapped variants) —
+  // themes without one keep using the shared wall.png/crate.png above
+  Object.keys(THEMES).forEach(th => {
+    load(`tiles/wall_${th}.png`, img => SPRITES.wallByTheme[th] = img);
+    load(`tiles/crate_${th}.png`, img => SPRITES.crateByTheme[th] = img);
+  });
   load('fx/bomb.png', img => SPRITES.bomb = img);
   load('fx/explosion_center.png', img => SPRITES.explCenter = img);
   load('fx/explosion_mid.png', img => SPRITES.explMid = img);
@@ -1003,34 +1019,47 @@ function buildFloorTile(theme, variant){
   const c = makeTileCanvas(); const g = c.getContext('2d');
   g.fillStyle = variant ? t.floorB : t.floorA; g.fillRect(0,0,TILE,TILE);
   if (theme === 'forest') {
-    // dappled sunlight patches breaking through a canopy
-    for (let i=0;i<3;i++){
-      const sx = Math.random()*TILE, sy = Math.random()*TILE, sr = 6+Math.random()*7;
+    // base isn't flat — a soft diagonal gradient gives the grass real depth
+    const base = g.createLinearGradient(0,0,TILE,TILE);
+    base.addColorStop(0, lighten(variant?t.floorB:t.floorA, 14));
+    base.addColorStop(1, darken(variant?t.floorB:t.floorA, 14));
+    g.fillStyle = base; g.fillRect(0,0,TILE,TILE);
+    // dappled sunlight patches breaking through a canopy — bright and vivid
+    for (let i=0;i<4;i++){
+      const sx = Math.random()*TILE, sy = Math.random()*TILE, sr = 7+Math.random()*8;
       const sg = g.createRadialGradient(sx,sy,0,sx,sy,sr);
-      sg.addColorStop(0, 'rgba(255,248,180,0.22)');
-      sg.addColorStop(1, 'rgba(255,248,180,0)');
+      sg.addColorStop(0, 'rgba(255,250,170,0.4)');
+      sg.addColorStop(1, 'rgba(255,250,170,0)');
       g.fillStyle = sg; g.beginPath(); g.arc(sx,sy,sr,0,Math.PI*2); g.fill();
     }
     // darker undergrowth shadow patches for depth
     for (let i=0;i<2;i++){
       const sx = Math.random()*TILE, sy = Math.random()*TILE, sr = 5+Math.random()*5;
       const sg = g.createRadialGradient(sx,sy,0,sx,sy,sr);
-      sg.addColorStop(0, 'rgba(10,40,10,0.18)');
-      sg.addColorStop(1, 'rgba(10,40,10,0)');
+      sg.addColorStop(0, 'rgba(5,30,5,0.28)');
+      sg.addColorStop(1, 'rgba(5,30,5,0)');
       g.fillStyle = sg; g.beginPath(); g.arc(sx,sy,sr,0,Math.PI*2); g.fill();
     }
-    // layered grass-blade clusters, varied vivid greens
-    const blades = [['rgba(30,90,18,0.65)',7],['rgba(70,170,40,0.7)',6],['rgba(150,230,90,0.55)',4]];
-    blades.forEach(([color,count]) => {
-      g.strokeStyle = color; g.lineWidth = 1.1; g.lineCap = 'round';
+    // fine, tapered grass-blade clusters (filled teardrop shapes, not thick strokes)
+    // — layered dark-to-light for a soft painterly look instead of blocky lines
+    const blades = [['rgba(18,65,10,0.55)',26,3,5.5],['rgba(55,155,32,0.6)',24,2.6,5],['rgba(150,230,90,0.5)',16,1.8,4]];
+    blades.forEach(([color,count,width,maxH]) => {
+      g.fillStyle = color;
       for (let i=0;i<count;i++){
-        const bx = Math.random()*TILE, by = Math.random()*TILE+4, bh = 3+Math.random()*4, bend = (Math.random()*4-2);
-        g.beginPath(); g.moveTo(bx,by); g.quadraticCurveTo(bx+bend*0.5,by-bh*0.6,bx+bend,by-bh); g.stroke();
+        const bx = Math.random()*TILE, by = Math.random()*TILE+4;
+        const bh = maxH*0.5+Math.random()*maxH*0.6, bend = (Math.random()*4-2), w = width*0.6+Math.random()*width*0.5;
+        g.beginPath();
+        g.moveTo(bx-w/2, by);
+        g.quadraticCurveTo(bx+bend*0.6-w/4, by-bh*0.65, bx+bend, by-bh);
+        g.quadraticCurveTo(bx+bend*0.6+w/4, by-bh*0.65, bx+w/2, by);
+        g.closePath(); g.fill();
       }
     });
-    // tiny clover/flower speck highlights
-    g.fillStyle = 'rgba(255,255,255,0.3)';
-    for (let i=0;i<3;i++){ g.beginPath(); g.arc(Math.random()*TILE, Math.random()*TILE, 0.8, 0, Math.PI*2); g.fill(); }
+    // tiny clover/flower speck highlights + soft leaf-litter dots for extra depth
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    for (let i=0;i<4;i++){ g.beginPath(); g.arc(Math.random()*TILE, Math.random()*TILE, 0.9, 0, Math.PI*2); g.fill(); }
+    g.fillStyle = 'rgba(25,55,15,0.3)';
+    for (let i=0;i<3;i++){ g.beginPath(); g.ellipse(Math.random()*TILE, Math.random()*TILE, 1.6, 0.9, Math.random()*Math.PI, 0, Math.PI*2); g.fill(); }
   } else if (theme === 'dungeon') {
     g.fillStyle = 'rgba(255,255,255,0.1)';
     g.fillRect(0,0,TILE,TILE/2);
@@ -1061,6 +1090,25 @@ function buildWallTile(theme){
   sideGrad.addColorStop(0, darken(t.wallColor,35)); sideGrad.addColorStop(1, darken(t.wallColor,55));
   g.fillStyle = sideGrad;
   g.fillRect(0, TILE-HT, TILE, HT);
+  // mortared stone-block texture — gives the slab real depth instead of a flat fill
+  const rows = [[0,TILE*0.42],[TILE*0.42,TILE-HT]];
+  rows.forEach(([ry0,ry1], ri) => {
+    const cols = ri%2===0 ? [0,TILE*0.5,TILE] : [0,TILE*0.25,TILE*0.75,TILE];
+    for (let i=0;i<cols.length-1;i++){
+      const bx0=cols[i], bx1=cols[i+1];
+      const bShade = (Math.random()*14-7);
+      g.fillStyle = bShade>=0 ? lighten(t.wallColor, bShade) : darken(t.wallColor, -bShade);
+      g.globalAlpha = 0.5;
+      g.fillRect(bx0+0.8, ry0+0.8, bx1-bx0-1.6, ry1-ry0-1.6);
+      g.globalAlpha = 1;
+    }
+  });
+  g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 1.1;
+  rows.forEach(([ry0,ry1], ri) => {
+    const cols = ri%2===0 ? [0,TILE*0.5,TILE] : [0,TILE*0.25,TILE*0.75,TILE];
+    g.beginPath(); g.moveTo(0,ry1); g.lineTo(TILE,ry1); g.stroke();
+    cols.forEach(cx => { g.beginPath(); g.moveTo(cx,ry0); g.lineTo(cx,ry1); g.stroke(); });
+  });
   g.fillStyle = 'rgba(255,255,255,0.4)';
   g.fillRect(0, 0, TILE, 1.5);
   g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 1;
@@ -1078,6 +1126,26 @@ function buildWallTile(theme){
     g.fillStyle = 'rgba(255,255,255,0.75)';
     g.beginPath(); g.arc(dx-1, dy-1.6, 1, 0, Math.PI*2); g.fill();
   });
+  if (theme === 'forest') {
+    // moss creeping up from the ground line — many small overlapping clumps
+    // hugging the bottom edge, not isolated floating blobs
+    const mossBase = TILE - HT;
+    for (let i=0;i<9;i++){
+      const mx = Math.random()*TILE, my = mossBase - Math.random()*Math.random()*7;
+      const mr = 2+Math.random()*3;
+      g.fillStyle = `rgba(${55+Math.random()*30|0},${140+Math.random()*40|0},${30+Math.random()*25|0},${0.35+Math.random()*0.3})`;
+      g.beginPath(); g.ellipse(mx, my, mr, mr*0.6, Math.random()*Math.PI, 0, Math.PI*2); g.fill();
+    }
+    // a vine climbing from the top-right corner, anchored and clearly attached
+    g.strokeStyle = 'rgba(45,120,26,0.85)'; g.lineWidth = 1.6; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(TILE-2, 0); g.quadraticCurveTo(TILE*0.8, TILE*0.3, TILE*0.72, TILE*0.58); g.stroke();
+    [[TILE-4,TILE*0.08],[TILE*0.85,TILE*0.26],[TILE*0.74,TILE*0.45]].forEach(([lx,ly],i) => {
+      g.save(); g.translate(lx,ly); g.rotate(-0.6+i*0.5);
+      g.fillStyle = i%2 ? 'rgba(80,175,45,0.9)' : 'rgba(110,205,65,0.85)';
+      g.beginPath(); g.ellipse(0, 0, 3.2, 1.8, 0, 0, Math.PI*2); g.fill();
+      g.restore();
+    });
+  }
   grain(g, 0.03);
   return c;
 }
@@ -1113,6 +1181,23 @@ function buildCrateTile(theme){
   sheen.addColorStop(0,'rgba(255,255,255,0.3)'); sheen.addColorStop(0.3,'rgba(255,255,255,0.05)'); sheen.addColorStop(1,'rgba(255,255,255,0)');
   g.fillStyle = sheen;
   g.fillRect(0,0,TILE,TILE-HT);
+  if (theme === 'forest') {
+    // small moss clumps hugging the bottom-right corner, not one big floating blob
+    for (let i=0;i<5;i++){
+      const mx = TILE-3-Math.random()*8, my = TILE-HT-2-Math.random()*6;
+      g.fillStyle = `rgba(${55+Math.random()*25|0},${140+Math.random()*35|0},${30+Math.random()*20|0},0.6)`;
+      g.beginPath(); g.ellipse(mx, my, 2.2+Math.random()*1.4, 1.4+Math.random(), Math.random()*Math.PI, 0, Math.PI*2); g.fill();
+    }
+    // a thin vine wrapping in from the top-left corner with a few small leaves
+    g.strokeStyle = 'rgba(50,130,28,0.85)'; g.lineWidth = 1.5; g.lineCap='round';
+    g.beginPath(); g.moveTo(2, 2); g.quadraticCurveTo(TILE*0.28, TILE*0.1, TILE*0.5, TILE*0.26); g.stroke();
+    [[5,4],[TILE*0.24,TILE*0.11],[TILE*0.46,TILE*0.24]].forEach(([lx,ly],i) => {
+      g.save(); g.translate(lx,ly); g.rotate(0.4+i*0.5);
+      g.fillStyle = i%2 ? 'rgba(90,190,50,0.9)' : 'rgba(115,210,70,0.85)';
+      g.beginPath(); g.ellipse(0,0, 2.4, 1.4, 0, 0, Math.PI*2); g.fill();
+      g.restore();
+    });
+  }
   grain(g, 0.04);
   return c;
 }
@@ -1276,11 +1361,13 @@ function genDecorations(){
   }
 }
 function drawFloor(){
-  const sprite = SPRITES.floor[mapTheme];
+  const spriteArr = SPRITES.floor[mapTheme];
   const tiles = ASSETS.floor[mapTheme];
   for (let y=0;y<ROWS;y++) for (let x=0;x<COLS;x++) {
-    if (sprite) ctx.drawImage(sprite, x*TILE, y*TILE);
-    else ctx.drawImage(tiles[(x+y)%2===0?0:1], x*TILE, y*TILE);
+    const variant = (x+y)%2;
+    const sprite = spriteArr && (spriteArr[variant] || spriteArr[0]);
+    if (sprite) ctx.drawImage(sprite, x*TILE, y*TILE, TILE, TILE);
+    else ctx.drawImage(tiles[variant], x*TILE, y*TILE, TILE, TILE);
   }
   decorations.forEach(d => drawDeco(d));
 }
@@ -1376,11 +1463,12 @@ function drawDeco(d){
   ctx.restore();
 }
 function drawHard(x,y){
-  // Consistent wall art in every theme, per the approved reference design.
-  ctx.drawImage(SPRITES.wall || ASSETS.wall[mapTheme], x*TILE, y*TILE);
+  // Consistent wall art in every theme, per the approved reference design —
+  // a theme can override it (e.g. forest's mossy/vine-wrapped version).
+  ctx.drawImage(SPRITES.wallByTheme[mapTheme] || SPRITES.wall || ASSETS.wall[mapTheme], x*TILE, y*TILE, TILE, TILE);
 }
 function drawSoft(x,y){
-  ctx.drawImage(SPRITES.crate || ASSETS.crate[mapTheme], x*TILE, y*TILE);
+  ctx.drawImage(SPRITES.crateByTheme[mapTheme] || SPRITES.crate || ASSETS.crate[mapTheme], x*TILE, y*TILE, TILE, TILE);
 }
 // Organic, flickering fire glow — layered irregular blobs instead of one flat disc,
 // so bombs/explosions/powerups read as real flame instead of a neon circle.
@@ -1813,10 +1901,13 @@ function drawPlayer(p){
     ctx.drawImage(colSprite, frame*32, row*32, 32, 32, -16, -16+bodyY-5, 32, 32);
     if (p.kick) { ctx.fillStyle = '#3fae46'; ctx.fillRect(-3,15,6,2.5); }
     if (p.isAI) {
+      ctx.save();
+      if (p.dir === 'left') ctx.scale(-1, 1); // undo the body flip so the label reads normally
       ctx.fillStyle = 'rgba(0,0,0,0.5)';
       ctx.font = 'bold 7px sans-serif'; ctx.textAlign = 'center';
       ctx.fillText('CPU', 0, -22+bodyY);
       ctx.textAlign = 'left';
+      ctx.restore();
     }
     drawShieldAura(p, bodyY);
     ctx.restore();
