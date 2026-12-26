@@ -9,6 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 <style>
 * { box-sizing: border-box; margin:0; padding:0; }
+html{ touch-action:manipulation; -webkit-text-size-adjust:100%; }
 body{
   font-family:'Poppins',sans-serif;
   background:
@@ -16,9 +17,12 @@ body{
     radial-gradient(ellipse 100% 70% at 90% 110%, rgba(212,175,55,0.10), transparent 60%),
     linear-gradient(160deg, #0b0f1a 0%, #12172a 45%, #0b0f1a 100%);
   color:#eef0ff;
-  min-height:100vh;
+  min-height:100vh; min-height:100dvh;
   display:flex; flex-direction:column; align-items:center; justify-content:center;
   padding:24px 14px;
+  overscroll-behavior:none;
+  -webkit-user-select:none; user-select:none;
+  -webkit-tap-highlight-color:transparent;
 }
 .back-link{
   position:fixed; top:16px; left:16px;
@@ -60,7 +64,8 @@ canvas#lcd{
   background:linear-gradient(160deg,#fbe27e,#d9ae2f);
   border:none; border-bottom:3px solid #8a6d1f; border-radius:8px;
   font-size:0.6rem; font-weight:800; letter-spacing:1px;
-  padding:8px 14px; color:#2a2200; cursor:pointer;
+  padding:10px 14px; color:#2a2200; cursor:pointer;
+  touch-action:manipulation;
   font-family:'Poppins',sans-serif;
   -webkit-tap-highlight-color:transparent;
 }
@@ -69,29 +74,31 @@ canvas#lcd{
   display:flex; justify-content:space-between; align-items:center;
   padding:6px 4px 0;
 }
-.dpad{ position:relative; width:112px; height:112px; flex-shrink:0; }
+.dpad{ position:relative; width:130px; height:130px; flex-shrink:0; }
 .dpad-btn{
-  position:absolute; width:36px; height:36px;
+  position:absolute; width:42px; height:42px;
   background:linear-gradient(160deg,#fbe27e,#d9ae2f);
   border:none; border-bottom:3px solid #8a6d1f; border-radius:8px;
-  font-size:1rem; cursor:pointer; color:#2a2200;
+  font-size:1.1rem; cursor:pointer; color:#2a2200;
   -webkit-tap-highlight-color:transparent;
+  touch-action:none;
 }
 .dpad-btn:active{ transform:translateY(2px); border-bottom-width:1px; }
-.dpad-up{ top:0; left:38px; }
-.dpad-down{ bottom:0; left:38px; }
-.dpad-left{ left:0; top:38px; }
-.dpad-right{ right:0; top:38px; }
+.dpad-up{ top:0; left:44px; }
+.dpad-down{ bottom:0; left:44px; }
+.dpad-left{ left:0; top:44px; }
+.dpad-right{ right:0; top:44px; }
 .dpad-center{
-  position:absolute; top:38px; left:38px; width:36px; height:36px;
+  position:absolute; top:44px; left:44px; width:42px; height:42px;
   background:rgba(0,0,0,0.25); border-radius:8px;
 }
 .rotate-wrap{ text-align:center; }
 .rotate-btn{
-  width:76px; height:76px; border-radius:50%;
+  width:84px; height:84px; border-radius:50%;
   background:radial-gradient(circle at 35% 28%, #ffe27a, #d4af37 70%);
   border:none; border-bottom:5px solid #8a6d1f;
   font-weight:800; font-size:0.62rem; letter-spacing:1px;
+  touch-action:none;
   color:#1a1508; cursor:pointer; font-family:'Poppins',sans-serif;
   -webkit-tap-highlight-color:transparent;
 }
@@ -131,14 +138,14 @@ canvas#lcd{
 
   <div class="bottom-row">
     <div class="dpad">
-      <button class="dpad-btn dpad-up" onmousedown="dpadDown('up')" onmouseup="dpadUp('up')" onmouseleave="dpadUp('up')" ontouchstart="dpadDown('up')" ontouchend="dpadUp('up')">▲</button>
-      <button class="dpad-btn dpad-down" onmousedown="dpadDown('down')" onmouseup="dpadUp('down')" onmouseleave="dpadUp('down')" ontouchstart="dpadDown('down')" ontouchend="dpadUp('down')">▼</button>
-      <button class="dpad-btn dpad-left" onmousedown="dpadDown('left')" onmouseup="dpadUp('left')" onmouseleave="dpadUp('left')" ontouchstart="dpadDown('left')" ontouchend="dpadUp('left')">◀</button>
-      <button class="dpad-btn dpad-right" onmousedown="dpadDown('right')" onmouseup="dpadUp('right')" onmouseleave="dpadUp('right')" ontouchstart="dpadDown('right')" ontouchend="dpadUp('right')">▶</button>
+      <button class="dpad-btn dpad-up" onmousedown="dpadDown('up')" onmouseup="dpadUp('up')" onmouseleave="dpadUp('up')" ontouchstart="dpadDown('up',event)" ontouchend="dpadUp('up',event)" ontouchcancel="dpadUp('up',event)">▲</button>
+      <button class="dpad-btn dpad-down" onmousedown="dpadDown('down')" onmouseup="dpadUp('down')" onmouseleave="dpadUp('down')" ontouchstart="dpadDown('down',event)" ontouchend="dpadUp('down',event)" ontouchcancel="dpadUp('down',event)">▼</button>
+      <button class="dpad-btn dpad-left" onmousedown="dpadDown('left')" onmouseup="dpadUp('left')" onmouseleave="dpadUp('left')" ontouchstart="dpadDown('left',event)" ontouchend="dpadUp('left',event)" ontouchcancel="dpadUp('left',event)">◀</button>
+      <button class="dpad-btn dpad-right" onmousedown="dpadDown('right')" onmouseup="dpadUp('right')" onmouseleave="dpadUp('right')" ontouchstart="dpadDown('right',event)" ontouchend="dpadUp('right',event)" ontouchcancel="dpadUp('right',event)">▶</button>
       <div class="dpad-center"></div>
     </div>
     <div class="rotate-wrap">
-      <button class="rotate-btn" onclick="pressedQueue.push('action')">ROTATE</button>
+      <button class="rotate-btn" onclick="pressedQueue.push('action')" ontouchstart="tapAction(event)">ROTATE</button>
       <div class="rotate-label">FIRE / ROTATE</div>
     </div>
   </div>
@@ -211,8 +218,9 @@ function setHighScore(id, score){ if (score > getHighScore(id)) localStorage.set
 function drawCell(c, cx, cy) { c.fillRect(cx*CELL+1, cy*CELL+1, CELL-2, CELL-2); }
 function drawCellOutline(c, cx, cy) { c.strokeStyle=FG; c.lineWidth=2; c.strokeRect(cx*CELL+2, cy*CELL+2, CELL-4, CELL-4); }
 
-function dpadDown(dir){ held[dir]=true; pressedQueue.push(dir); }
-function dpadUp(dir){ held[dir]=false; }
+function dpadDown(dir, e){ if (e) e.preventDefault(); held[dir]=true; pressedQueue.push(dir); }
+function dpadUp(dir, e){ if (e) e.preventDefault(); held[dir]=false; }
+function tapAction(e){ if (e) e.preventDefault(); pressedQueue.push('action'); }
 
 function pressStartPause(){
   if (!power) return;
@@ -623,7 +631,8 @@ function genTankWalls(){
   put2x2(1,7); put2x2(5,7);
   const baseX = 4, baseY = TROWS-2;
   w[baseY][baseX-1] = 1; w[baseY][baseX+1] = 1;
-  w[baseY-1][baseX-1] = 1; w[baseY-1][baseX+1] = 1;
+  w[baseY-1][baseX-1] = 1; w[baseY-1][baseX] = 1; w[baseY-1][baseX+1] = 1;
+  w[baseY-2][baseX] = 1;
   return { w, baseX, baseY };
 }
 function createTank(){
